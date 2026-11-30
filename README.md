@@ -90,14 +90,14 @@ A tone curve remaps the source's normalized tonal key before the two colors are 
 
 - `linear`: the identity ramp. Source tones pass through unchanged; this is the default and matches earlier releases byte for byte.
 - `gamma` (`x^2.2`, the classic display gamma of Poynton, 2003): darkens midtones toward the shadow color, so highlights stay clean while shadows gain depth.
-- `sigmoid` (a renormalized logistic S-curve): opens the midtones and compresses both ends, protecting clipped highlights and crushed shadows at the cost of lower midtone contrast.
+- `sigmoid` (a renormalized logistic S-curve): steepest at the midpoint, so it raises midtone contrast while compressing both ends, protecting clipped highlights and crushed shadows.
 - `spline` (the cubic smoothstep `3x^2 - 2x^3` of Perlin, 1985): a gentle S-curve with zero slope at both endpoints; it adds contrast around the midpoint without moving pure black or white.
 
 Curves compose with any blend space and are independent of the color pair: `duotonics photo.png --space oklab --curve sigmoid --seed 42` blends in Oklab over a sigmoid-remapped key.
 
 ### Tritone and quadtone
 
-With three or four anchor colors, the anchors sit at equally spaced tonal positions in [0, 1] (for a tritone, 0, 0.5, and 1) and each channel is interpolated with `np.interp` in the selected blend space, so the endpoints stay exact and the middle anchor lands exactly on a mid-key. Tone curves apply to the key first and compose unchanged with any anchor count: `duotonics photo.png --colors "#000000,#808080,#FFFFFF" --curve gamma`. In `colors.csv` and `metrics.csv`, the `color_3_hex` and `color_4_hex` columns appear only when a batch uses three or four anchors; pure two-color batches keep the two-column schema and byte-identical output, and sidecars written by earlier releases remain readable.
+With three or four anchor colors, the anchors sit at equally spaced tonal positions in [0, 1] (for a tritone, 0, 0.5, and 1) and each channel is interpolated with `np.interp` in the selected blend space, so the endpoints stay exact and the middle anchor lands exactly on a mid-key. Tone curves apply to the key first and compose unchanged with any anchor count: `duotonics photo.png --colors "#000000,#808080,#FFFFFF" --curve gamma`. In `colors.csv` and `metrics.csv`, the `color_3_hex` and `color_4_hex` columns appear only when a batch uses three or four anchors; pure two-color batches keep their two color columns and byte-identical output (the only schema addition is the new `curve` column), and sidecars written by earlier releases remain readable.
 
 Example batches of 100 tritone and quadtone variations (seed 42, `--space oklab`, same astronaut source as the example batch above):
 
