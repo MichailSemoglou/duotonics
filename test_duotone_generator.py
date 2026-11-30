@@ -29,7 +29,7 @@ DUOTONICS = Path(sysconfig.get_path("scripts")) / (
 
 
 def test_version_is_exposed():
-    assert dg.__version__ == "1.0.0"
+    assert dg.__version__ == "1.1.0"
     assert importlib.metadata.version("duotonics") == dg.__version__
 
 
@@ -88,6 +88,36 @@ class TestHexToRgb:
         # lstrip-style over-acceptance: only one leading '#' is allowed.
         with pytest.raises(ValueError, match="Invalid hex color"):
             dg.hex_to_rgb("##FF0000")
+
+
+# ---------------------------------------------------------------------------
+# parse_color_spec
+# ---------------------------------------------------------------------------
+
+class TestParseColorSpec:
+    def test_two_colors(self):
+        assert dg.parse_color_spec("#2CD2B4,#DC1E5A") == [[44, 210, 180], [220, 30, 90]]
+
+    def test_three_colors(self):
+        assert dg.parse_color_spec("#000000,#808080,#FFFFFF") == [
+            [0, 0, 0], [128, 128, 128], [255, 255, 255],
+        ]
+
+    def test_four_colors(self):
+        spec = dg.parse_color_spec("#FF0000,#00FF00,#0000FF,#FFFFFF")
+        assert spec == [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]]
+
+    def test_one_color_raises(self):
+        with pytest.raises(ValueError, match="two to four"):
+            dg.parse_color_spec("#FF0000")
+
+    def test_five_colors_raise(self):
+        with pytest.raises(ValueError, match="two to four"):
+            dg.parse_color_spec("#000000,#111111,#222222,#333333,#444444")
+
+    def test_invalid_hex_raises(self):
+        with pytest.raises(ValueError, match="Invalid hex color"):
+            dg.parse_color_spec("#FF0000,notahex")
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +258,112 @@ class TestCreateDuotoneImage:
         with pytest.raises(ValueError, match="space must be one of"):
             dg.create_duotone_image(self._flat_gray(0.5), [0, 0, 0], [255, 255, 255], "lab")
 
+    # -- tone curves ----------------------------------------------------
+
+    def test_default_curve_equals_linear(self):
+        gray = self._flat_gray(0.37)
+        default = dg.create_duotone_image(gray, [30, 40, 50], [200, 10, 90])
+        explicit = dg.create_duotone_image(
+            gray, [30, 40, 50], [200, 10, 90], curve="linear"
+        )
+        assert np.array_equal(default, explicit)
+
+    def test_srgb_space_preserves_float64_key_with_default_curve(self):
+        midpoint_below = np.nextafter(np.float64(0.5), np.float64(0.0))
+        gray = np.array([[midpoint_below]], dtype=np.float64)
+        result = dg.create_duotone_image(
+            gray, [0, 0, 0], [255, 255, 255], "srgb", curve="linear"
+        )
+        assert result[0, 0].tolist() == [127, 127, 127]
+
+    def test_gamma_curve_darkens_midgray(self):
+        # curve(0.5) = 0.5 ** 2.2 ≈ 0.2176 becomes the blend weight.
+        gray = self._flat_gray(0.5)
+        result = dg.create_duotone_image(
+            gray, [0, 0, 0], [255, 255, 255], curve="gamma"
+        )
+        expected = round(0.5 ** 2.2 * 255)
+        assert result[0, 0].tolist() == pytest.approx([expected] * 3, abs=1)
+
+    def test_curve_preserves_endpoints_in_output(self):
+        gray = self._flat_gray(0.0)
+        color1_rgb, color2_rgb = [200, 100, 50], [10, 20, 30]
+        for curve in ("gamma", "sigmoid", "spline"):
+            result = dg.create_duotone_image(
+                gray, color1_rgb, color2_rgb, curve=curve
+            )
+            assert result[0, 0].tolist() == pytest.approx(
+                [color1_rgb[2], color1_rgb[1], color1_rgb[0]], abs=1
+            )
+            result = dg.create_duotone_image(
+                self._flat_gray(1.0), color1_rgb, color2_rgb, curve=curve
+            )
+            assert result[0, 0].tolist() == pytest.approx(
+                [color2_rgb[2], color2_rgb[1], color2_rgb[0]], abs=1
+            )
+
+    def test_invalid_curve_raises(self):
+        with pytest.raises(ValueError, match="curve must be one of"):
+            dg.create_duotone_image(
+                self._flat_gray(0.5), [0, 0, 0], [255, 255, 255], curve="cubic"
+            )
+
+    # -- three and four anchor colors ------------------------------------
+
+    def test_three_anchors_hit_middle_anchor_at_mid_key(self):
+        # positions are [0, 0.5, 1]; key 0.5 lands exactly on the middle anchor.
+        gray = self._flat_gray(0.5)
+        result = dg.create_duotone_image(
+            gray, [0, 0, 0], [255, 255, 255], extra_colors=[[0, 0, 0]]
+        )
+        assert result[0, 0].tolist() == pytest.approx([255, 255, 255], abs=1)
+
+    def test_tritone_interpolates_between_ordered_anchors(self):
+        # key 0.25 sits halfway through the first segment [0, 0.5] between
+        # black and white: 0.5 * 255 = 127.5 rounds to 128.
+        gray = self._flat_gray(0.25)
+        result = dg.create_duotone_image(
+            gray, [0, 0, 0], [255, 255, 255], extra_colors=[[0, 0, 0]]
+        )
+        assert result[0, 0].tolist() == [128, 128, 128]
+
+    def test_quadtone_endpoints_are_exact(self):
+        gray0 = self._flat_gray(0.0)
+        gray1 = self._flat_gray(1.0)
+        anchors = [[200, 100, 50], [10, 20, 30], [40, 50, 60], [70, 80, 90]]
+        result = dg.create_duotone_image(
+            gray0, anchors[0], anchors[1],
+            extra_colors=[anchors[2], anchors[3]],
+        )
+        assert result[0, 0].tolist() == pytest.approx(
+            [anchors[0][2], anchors[0][1], anchors[0][0]], abs=1
+        )
+        result = dg.create_duotone_image(
+            gray1, anchors[0], anchors[1],
+            extra_colors=[anchors[2], anchors[3]],
+        )
+        assert result[0, 0].tolist() == pytest.approx(
+            [anchors[3][2], anchors[3][1], anchors[3][0]], abs=1
+        )
+
+    def test_curve_composes_with_extra_anchors(self):
+        # gamma(0.5) ≈ 0.2176 falls in segment [0, 0.5] at fraction 0.4352,
+        # blending black -> white there: ≈ 0.4352 * 255 ≈ 111.
+        gray = self._flat_gray(0.5)
+        result = dg.create_duotone_image(
+            gray, [0, 0, 0], [255, 255, 255], curve="gamma",
+            extra_colors=[[0, 0, 0]],
+        )
+        expected = round((0.5 ** 2.2 / 0.5) * 255)
+        assert result[0, 0].tolist() == pytest.approx([expected] * 3, abs=1)
+
+    def test_too_many_anchors_raise(self):
+        with pytest.raises(ValueError, match="two to four"):
+            dg.create_duotone_image(
+                self._flat_gray(0.5), [0, 0, 0], [255, 255, 255],
+                extra_colors=[[1, 2, 3], [4, 5, 6], [7, 8, 9]],
+            )
+
 
 # ---------------------------------------------------------------------------
 # color-space helpers
@@ -279,6 +415,70 @@ class TestColorSpaces:
         assert float(dg._ciede2000(lab1, lab2)[0, 0]) == pytest.approx(
             9.4705786, abs=1e-5
         )
+
+
+# ---------------------------------------------------------------------------
+# tone-curve math
+# ---------------------------------------------------------------------------
+
+class TestApplyCurve:
+    """Tests for the named, closed tone-curve families."""
+
+    def test_linear_returns_key_unchanged(self):
+        key = np.linspace(0, 1, 17, dtype=np.float32).reshape(1, -1)
+        out = dg._apply_curve(key, "linear")
+        assert np.array_equal(out, key)
+        assert out.dtype == np.float32
+
+    def test_linear_preserves_float64_key(self):
+        # The legacy srgb rounding contract depends on the key dtype, so the
+        # identity curve must not coerce.
+        key = np.array([[np.nextafter(np.float64(0.5), np.float64(0.0))]])
+        out = dg._apply_curve(key, "linear")
+        assert out.dtype == np.float64
+        assert out[0, 0] == key[0, 0]
+
+    @pytest.mark.parametrize("curve", ["gamma", "sigmoid", "spline"])
+    def test_endpoints_are_exact(self, curve):
+        key = np.array([[0.0, 0.25, 0.5, 0.75, 1.0]], dtype=np.float32)
+        out = dg._apply_curve(key, curve)
+        assert out[0, 0] == 0.0
+        assert out[0, -1] == 1.0
+
+    @pytest.mark.parametrize("curve", ["gamma", "sigmoid", "spline"])
+    def test_output_stays_in_unit_range_and_is_monotonic(self, curve):
+        key = np.linspace(0, 1, 256, dtype=np.float32).reshape(1, -1)
+        out = dg._apply_curve(key, curve)
+        assert out.min() >= 0.0
+        assert out.max() <= 1.0
+        assert np.all(np.diff(out[0]) >= 0)
+
+    def test_gamma_is_power_22(self):
+        # Classic display-gamma power law (Poynton, 2003).
+        key = np.array([[0.5]], dtype=np.float32)
+        assert float(dg._apply_curve(key, "gamma")[0, 0]) == pytest.approx(
+            0.5 ** 2.2, rel=1e-6
+        )
+
+    def test_sigmoid_is_renormalized_logistic(self):
+        # Symmetric around 0.5; steepness 12 pushes quarter-tones outward.
+        key = np.array([[0.25, 0.5]], dtype=np.float32)
+        out = dg._apply_curve(key, "sigmoid")
+        s = 1.0 / (1.0 + np.exp(-12.0 * (0.25 - 0.5)))
+        s0 = 1.0 / (1.0 + np.exp(12.0 * 0.5))
+        assert float(out[0, 0]) == pytest.approx((s - s0) / (1.0 - 2.0 * s0), rel=1e-6)
+        assert float(out[0, 1]) == pytest.approx(0.5, abs=1e-6)
+
+    def test_spline_is_cubic_smoothstep(self):
+        # Perlin's fade polynomial 3x^2 - 2x^3 (Perlin, 1985).
+        key = np.array([[0.25]], dtype=np.float32)
+        assert float(dg._apply_curve(key, "spline")[0, 0]) == pytest.approx(
+            0.15625, abs=1e-7
+        )
+
+    def test_invalid_curve_raises(self):
+        with pytest.raises(ValueError, match="curve must be one of"):
+            dg._apply_curve(np.zeros((1, 1), dtype=np.float32), "cubic")
 
 
 class TestImageHeaders:
@@ -383,8 +583,9 @@ class TestConvertToDuotone:
         csv_path = tmp_path / "source_duotone_variations" / "colors.csv"
         with open(csv_path, newline="") as f:
             rows = list(csv.reader(f))
-        assert rows[0] == ["variation", "color_1_hex", "color_2_hex"]
+        assert rows[0] == ["variation", "color_1_hex", "color_2_hex", "curve"]
         assert len(rows) == 101  # header + 100 data rows
+        assert all(row[3] == "linear" for row in rows[1:])
 
     def test_colors_csv_hex_values_match_filenames(self, source_image, tmp_path):
         self._run(source_image)
@@ -752,11 +953,11 @@ class TestConvertToDuotone:
             dg.convert_to_duotone(source_image, colors=[([255, 0], [0, 0, 0])])
 
     def test_duplicate_color_pairs_raise_before_writing(self, source_image, tmp_path):
-        # Identical pairs map to identical filenames, so the second write
-        # would silently overwrite the first. Validation must fire before
-        # any output is created.
+        # Identical specifications map to identical filenames, so the second
+        # write would silently overwrite the first. Validation must fire
+        # before any output is created.
         pairs = [([255, 0, 0], [0, 0, 255]), ([255, 0, 0], [0, 0, 255])]
-        with pytest.raises(ValueError, match="Duplicate color pair"):
+        with pytest.raises(ValueError, match="Duplicate color"):
             dg.convert_to_duotone(source_image, colors=pairs)
         assert not (tmp_path / "source_duotone_variations").exists()
 
@@ -833,6 +1034,168 @@ class TestConvertToDuotone:
             dg.convert_to_duotone(source_image, count=1, space="cielab")
         assert not (tmp_path / "source_duotone_variations").exists()
 
+    # -- tone curves ------------------------------------------------------
+
+    def test_colors_csv_records_selected_curve(self, source_image, tmp_path):
+        dg.convert_to_duotone(source_image, count=2, seed=7, curve="gamma")
+        csv_path = tmp_path / "source_duotone_variations" / "colors.csv"
+        with open(csv_path, newline="") as f:
+            reader = csv.DictReader(f)
+            assert reader.fieldnames == [
+                "variation", "color_1_hex", "color_2_hex", "curve",
+            ]
+            rows = list(reader)
+        assert len(rows) == 2
+        assert all(row["curve"] == "gamma" for row in rows)
+
+    def test_invalid_curve_raises_before_output(self, source_image, tmp_path):
+        with pytest.raises(ValueError, match="curve must be one of"):
+            dg.convert_to_duotone(source_image, count=1, curve="cubic")
+        assert not (tmp_path / "source_duotone_variations").exists()
+
+    def test_seeded_srgb_batch_byte_identical_with_explicit_linear_curve(
+        self, source_image, tmp_path
+    ):
+        # The default curve must be the identity: explicit 'linear' may not
+        # change a single output byte in the legacy srgb path.
+        dg.convert_to_duotone(source_image, output_dir=str(tmp_path / "a"), count=3, seed=42)
+        dg.convert_to_duotone(
+            source_image, output_dir=str(tmp_path / "b"), count=3, seed=42, curve="linear"
+        )
+        folder_a = tmp_path / "a" / "source_duotone_variations"
+        folder_b = tmp_path / "b" / "source_duotone_variations"
+        names = sorted(p.name for p in folder_a.iterdir())
+        assert names == sorted(p.name for p in folder_b.iterdir())
+        for name in names:
+            if name == "colors.csv":
+                continue  # gains the curve column; PNGs and metrics must not change
+            assert (folder_a / name).read_bytes() == (folder_b / name).read_bytes()
+
+    def test_nonlinear_curve_changes_output_pixels(self, source_image, tmp_path):
+        dg.convert_to_duotone(source_image, output_dir=str(tmp_path / "lin"), count=1, seed=42)
+        dg.convert_to_duotone(
+            source_image, output_dir=str(tmp_path / "gam"), count=1, seed=42, curve="gamma"
+        )
+        png_a = next((tmp_path / "lin" / "source_duotone_variations").glob("*.png"))
+        png_b = next((tmp_path / "gam" / "source_duotone_variations").glob("*.png"))
+        assert png_a.name == png_b.name
+        image_a = cv2.imread(str(png_a))
+        image_b = cv2.imread(str(png_b))
+        assert not np.array_equal(image_a, image_b)
+
+    def test_legacy_three_column_manifest_is_accepted(self, source_image, tmp_path):
+        # Batches written before the curve column existed must remain
+        # republishable: their manifest is read, not rejected.
+        folder, _ = dg.convert_to_duotone(source_image, count=1, seed=42)
+        csv_path = tmp_path / folder / "colors.csv"
+        with open(csv_path, newline="") as f:
+            rows = list(csv.reader(f))
+        with open(csv_path, "w", newline="") as f:
+            csv.writer(f).writerows(row[:3] for row in rows)
+
+        dg.convert_to_duotone(source_image, count=1, seed=7, curve="spline")
+
+        assert (tmp_path / folder / "colors.csv").is_file()
+        with open(tmp_path / folder / "colors.csv", newline="") as f:
+            assert csv.reader(f).__next__() == [
+                "variation", "color_1_hex", "color_2_hex", "curve",
+            ]
+
+    # -- three and four anchor colors (tritone / quadtone) ----------------
+
+    def test_tritone_spec_produces_three_color_filename(self, source_image, tmp_path):
+        _, records = dg.convert_to_duotone(
+            source_image,
+            colors=[([0, 0, 0], [128, 128, 128], [255, 255, 255])],
+        )
+        assert records == [[0, "#000000", "#808080", "#FFFFFF"]]
+        folder = tmp_path / "source_duotone_variations"
+        assert (folder / "000_000000_808080_FFFFFF.png").is_file()
+
+    def test_tritone_colors_csv_has_color_3_column(self, source_image, tmp_path):
+        dg.convert_to_duotone(
+            source_image,
+            colors=[([0, 0, 0], [128, 128, 128], [255, 255, 255])],
+        )
+        with open(tmp_path / "source_duotone_variations" / "colors.csv", newline="") as f:
+            reader = csv.DictReader(f)
+            assert reader.fieldnames == [
+                "variation", "color_1_hex", "color_2_hex", "color_3_hex", "curve",
+            ]
+            rows = list(reader)
+        assert rows[0]["color_3_hex"] == "#FFFFFF"
+        assert rows[0]["curve"] == "linear"
+
+    def test_tritone_metrics_csv_extends_color_columns(self, source_image, tmp_path):
+        dg.convert_to_duotone(
+            source_image,
+            colors=[([255, 0, 0], [0, 255, 0], [0, 0, 255])],
+        )
+        with open(tmp_path / "source_duotone_variations" / "metrics.csv", newline="") as f:
+            reader = csv.DictReader(f)
+            assert reader.fieldnames == [
+                "variation", "color_1_hex", "color_2_hex", "color_3_hex", "space",
+                "mean_deltaE00", "median_deltaE00", "p95_deltaE00",
+            ]
+            rows = list(reader)
+        assert rows[0]["color_3_hex"] == "#0000FF"
+        assert rows[0]["space"] == "srgb"
+
+    def test_mixed_pair_and_tritone_batch_pads_missing_columns(
+        self, source_image, tmp_path
+    ):
+        dg.convert_to_duotone(
+            source_image,
+            colors=[
+                ([255, 0, 0], [0, 0, 255]),
+                ([0, 0, 0], [128, 128, 128], [255, 255, 255]),
+            ],
+        )
+        folder = tmp_path / "source_duotone_variations"
+        assert (folder / "000_FF0000_0000FF.png").is_file()
+        assert (folder / "001_000000_808080_FFFFFF.png").is_file()
+        with open(folder / "colors.csv", newline="") as f:
+            rows = list(csv.reader(f))
+        assert rows[0] == [
+            "variation", "color_1_hex", "color_2_hex", "color_3_hex", "curve",
+        ]
+        assert rows[1] == ["0", "#FF0000", "#0000FF", "", "linear"]
+        assert rows[2] == ["1", "#000000", "#808080", "#FFFFFF", "linear"]
+
+    def test_two_color_batch_keeps_four_column_colors_csv(self, source_image, tmp_path):
+        # A pure two-color batch must keep the schema shipped with tone
+        # curves, so existing consumers are unaffected.
+        dg.convert_to_duotone(source_image, count=2, seed=7)
+        with open(tmp_path / "source_duotone_variations" / "colors.csv", newline="") as f:
+            assert csv.reader(f).__next__() == [
+                "variation", "color_1_hex", "color_2_hex", "curve",
+            ]
+
+    def test_five_color_spec_raises_before_output(self, source_image, tmp_path):
+        spec = ([0, 0, 0], [1, 1, 1], [2, 2, 2], [3, 3, 3], [4, 4, 4])
+        with pytest.raises(ValueError, match="two to four"):
+            dg.convert_to_duotone(source_image, colors=[spec])
+        assert not (tmp_path / "source_duotone_variations").exists()
+
+    def test_duplicate_tritone_specs_raise(self, source_image, tmp_path):
+        spec = ([0, 0, 0], [128, 128, 128], [255, 255, 255])
+        with pytest.raises(ValueError, match="Duplicate color"):
+            dg.convert_to_duotone(source_image, colors=[spec, spec])
+        assert not (tmp_path / "source_duotone_variations").exists()
+
+    def test_manifest_with_color_3_is_accepted_on_rerun(self, source_image, tmp_path):
+        folder, _ = dg.convert_to_duotone(
+            source_image, colors=[([0, 0, 0], [128, 128, 128], [255, 255, 255])]
+        )
+        # A second batch in the same folder must read the tritone manifest
+        # and replace its owned file.
+        dg.convert_to_duotone(
+            source_image, colors=[([255, 0, 0], [0, 255, 0], [0, 0, 255])]
+        )
+        folder_path = tmp_path / folder
+        assert (folder_path / "000_FF0000_00FF00_0000FF.png").is_file()
+        assert not (folder_path / "000_000000_808080_FFFFFF.png").exists()
+
 
 # ---------------------------------------------------------------------------
 # main (CLI)
@@ -899,6 +1262,29 @@ class TestMain:
         folder = tmp_path / "source_duotone_variations"
         assert [p.name for p in folder.glob("*.png")] == ["000_2CD2B4_DC1E5A.png"]
 
+    def test_cli_colors_accepts_three_hex_values(self, source_image, tmp_path):
+        dg.main([source_image, "--colors", "#000000,#808080,#FFFFFF"])
+        folder = tmp_path / "source_duotone_variations"
+        assert [p.name for p in folder.glob("*.png")] == [
+            "000_000000_808080_FFFFFF.png"
+        ]
+        with open(folder / "colors.csv", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert rows[0]["color_3_hex"] == "#FFFFFF"
+
+    def test_cli_colors_rejects_single_hex(self, source_image):
+        with pytest.raises(SystemExit) as exc_info:
+            dg.main([source_image, "--colors", "#FF0000"])
+        assert exc_info.value.code == 2
+
+    def test_cli_colors_rejects_five_hex_values(self, source_image):
+        with pytest.raises(SystemExit) as exc_info:
+            dg.main([
+                source_image,
+                "--colors", "#000000,#111111,#222222,#333333,#444444",
+            ])
+        assert exc_info.value.code == 2
+
     def test_cli_colors_conflicts_with_count_and_seed(self, source_image):
         for extra in (["--count", "5"], ["--seed", "1"]):
             with pytest.raises(SystemExit) as exc_info:
@@ -943,6 +1329,30 @@ class TestMain:
     def test_cli_space_without_image_is_rejected(self):
         with pytest.raises(SystemExit) as exc_info:
             dg.main(["--space", "oklab"])
+        assert exc_info.value.code == 2
+
+    def test_cli_curve_option_records_curve(self, source_image, tmp_path):
+        dg.main([source_image, "--count", "1", "--curve", "spline"])
+        folder = tmp_path / "source_duotone_variations"
+        assert len(list(folder.glob("*.png"))) == 1
+        with open(folder / "colors.csv", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert rows[0]["curve"] == "spline"
+
+    def test_cli_default_curve_is_linear(self, source_image, tmp_path):
+        dg.main([source_image, "--count", "1"])
+        with open(tmp_path / "source_duotone_variations" / "colors.csv", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert rows[0]["curve"] == "linear"
+
+    def test_cli_invalid_curve_is_a_usage_error(self, source_image):
+        with pytest.raises(SystemExit) as exc_info:
+            dg.main([source_image, "--curve", "cubic"])
+        assert exc_info.value.code == 2
+
+    def test_cli_curve_without_image_is_rejected(self):
+        with pytest.raises(SystemExit) as exc_info:
+            dg.main(["--curve", "gamma"])
         assert exc_info.value.code == 2
 
     def test_script_entry_point_generates_variations(self, source_image, tmp_path):
