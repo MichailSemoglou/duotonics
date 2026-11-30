@@ -711,7 +711,14 @@ def _load_image(image_path: str) -> np.ndarray:
             f"maximum supported dimension of {MAX_IMAGE_DIMENSION} pixels."
         )
 
-    image = cv2.imread(image_path)
+    try:
+        image = cv2.imread(image_path)
+    except cv2.error as exc:
+        # OpenCV raises cv2.error (not ValueError/OSError) for inputs that
+        # pass our header checks but violate its own decoder limits, e.g. a
+        # width above CV_IO_MAX_IMAGE_WIDTH. Translate it at this boundary so
+        # the CLI/GUI handlers keep catching one documented exception type.
+        raise ValueError(f"Failed to load image '{image_path}': {exc}") from exc
     if image is None:
         raise ValueError(f"Failed to load image '{image_path}'.")
     return image
@@ -787,7 +794,7 @@ def _manifest_layout(fieldnames: Sequence[str] | None) -> tuple[int, bool] | Non
 
 
 def _variation_filename(index: int, hexes: Iterable[str]) -> str:
-    """Filename for one variation: 'NNN_RRGGBB[_RRGGBB[_RRGGBB]].png', no '#'."""
+    """Filename for one variation: 'NNN_RRGGBB_RRGGBB[_RRGGBB[_RRGGBB]].png', no '#'."""
     return f"{index:03d}_{'_'.join(hexes)}.png"
 
 
@@ -818,12 +825,19 @@ def _read_previous_manifest(output_folder: str) -> set[str]:
                 raise ValueError(f"Invalid batch manifest '{manifest_path}'.") from None
             if index < 0:
                 raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
+            cells = [row[f"color_{j + 1}_hex"] for j in range(count)]
             hexes = []
-            for j in range(count):
-                color = row[f"color_{j + 1}_hex"].upper().removeprefix("#")
+            for cell in cells:
+                if not cell:
+                    break  # rows shorter than the batch's max anchor count pad with ""
+                color = cell.upper().removeprefix("#")
                 if _HEX_COLOR_RE.fullmatch(color) is None:
                     raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
                 hexes.append(color)
+            if len(hexes) < MIN_ANCHORS or any(cells[len(hexes):]):
+                # Fewer than two populated colors, or an empty cell followed
+                # by a populated one (interior gap).
+                raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
             if has_curve and row["curve"] not in CURVES:
                 raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
             owned.add(_variation_filename(index, hexes))

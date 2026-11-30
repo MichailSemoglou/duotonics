@@ -7,6 +7,7 @@ Run with:
 """
 
 import csv
+import hashlib
 import importlib.metadata
 import os
 import random
@@ -809,6 +810,17 @@ class TestConvertToDuotone:
             dg.convert_to_duotone(source_image, count=1)
         assert keep.read_bytes() == b"keep"
 
+    def test_manifest_with_interior_color_gap_is_rejected(self, source_image, tmp_path):
+        output_path = tmp_path / "source_duotone_variations"
+        output_path.mkdir()
+        (output_path / "colors.csv").write_text(
+            "variation,color_1_hex,color_2_hex,color_3_hex,color_4_hex\n"
+            "0,#2CD2B4,#DC1E5A,,#FFFFFF\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="manifest"):
+            dg.convert_to_duotone(source_image, count=1)
+
     @pytest.mark.skipif(sys.platform == "win32", reason="Named pipes require POSIX")
     def test_special_file_is_rejected_before_digest(self, source_image, tmp_path):
         folder, _ = dg.convert_to_duotone(source_image, count=1, seed=42)
@@ -1070,6 +1082,52 @@ class TestConvertToDuotone:
             if name == "colors.csv":
                 continue  # gains the curve column; PNGs and metrics must not change
             assert (folder_a / name).read_bytes() == (folder_b / name).read_bytes()
+
+    def test_seeded_srgb_output_matches_legacy_release_baseline(
+        self, source_image, tmp_path
+    ):
+        # Expected pixels captured from the v1.0.0 (merge-base) implementation
+        # for this fixture image with count=1, seed=42 on the default path, so
+        # a regression shared by both current paths cannot pass unnoticed.
+        dg.convert_to_duotone(source_image, output_dir=str(tmp_path), count=1, seed=42)
+        pngs = sorted((tmp_path / "source_duotone_variations").glob("*.png"))
+        assert [p.name for p in pngs] == ["000_390C8C_7D7247.png"]
+        pixels = cv2.imread(str(pngs[0]))
+        assert pixels.shape == (16, 16, 3)
+        assert hashlib.sha256(pixels.tobytes()).hexdigest() == (
+            "5c1aa31c65d8002514c41ba6030c5061e01f547e5a0de95e3d604ee807bf6b75"
+        )
+        assert pixels[0, 0].tolist() == [110, 56, 86]
+
+    def test_mixed_anchor_batch_manifest_allows_rerun(self, source_image, tmp_path):
+        mixed = [
+            [[44, 210, 180], [220, 30, 90]],
+            [[0, 0, 0], [128, 128, 128], [255, 255, 255]],
+        ]
+        folder, _ = dg.convert_to_duotone(source_image, colors=mixed)
+        out = tmp_path / folder
+        first_pngs = {p.name for p in out.glob("*.png")}
+        assert first_pngs == {"000_2CD2B4_DC1E5A.png", "001_000000_808080_FFFFFF.png"}
+        # The pair row leaves color_3_hex empty; that padded manifest must
+        # stay readable so the folder can receive another batch.
+        with open(out / "colors.csv", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert rows[0]["color_3_hex"] == ""
+
+        dg.convert_to_duotone(source_image, colors=[[[1, 2, 3], [4, 5, 6]]])
+
+        assert {p.name for p in out.glob("*.png")} == {"000_010203_040506.png"}
+
+    def test_oversized_width_bmp_raises_value_error(self, tmp_path):
+        # A 1048577x1 BMP passes the pixel-count guard but exceeds OpenCV's
+        # own CV_IO_MAX_IMAGE_WIDTH, so cv2.imread raises cv2.error; it must
+        # surface as a ValueError, not escape the CLI/GUI error handlers.
+        dib = struct.pack("<IiiHHIIiiII", 40, 1_048_577, 1, 1, 24, 0, 0, 0, 0, 0, 0)
+        header = b"BM" + struct.pack("<IHHI", 14 + len(dib), 0, 0, 14 + len(dib)) + dib
+        wide = tmp_path / "wide.bmp"
+        wide.write_bytes(header)
+        with pytest.raises(ValueError, match="Failed to load image"):
+            dg.convert_to_duotone(str(wide))
 
     def test_nonlinear_curve_changes_output_pixels(self, source_image, tmp_path):
         dg.convert_to_duotone(source_image, output_dir=str(tmp_path / "lin"), count=1, seed=42)
