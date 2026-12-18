@@ -598,47 +598,53 @@ def _png_dimensions(fh: BinaryIO, image_path: str) -> tuple[int, int]:
     return width, height
 
 
+def _jpeg_truncated(image_path: str) -> ValueError:
+    """Return the error raised when a JPEG header ends before its dimensions."""
+    return ValueError(f"Truncated JPEG header in '{image_path}'.")
+
+
+def _read_jpeg_marker(fh: BinaryIO, image_path: str) -> int:
+    """Read the next JPEG marker code, skipping fill 0xFF bytes."""
+    prefix = fh.read(1)
+    if not prefix:
+        raise _jpeg_truncated(image_path)
+    if prefix != b"\xff":
+        raise ValueError(f"Failed to read JPEG dimensions from '{image_path}'.")
+    # Skip fill bytes (repeated 0xFF) before the marker code.
+    while prefix == b"\xff":
+        prefix = fh.read(1)
+        if not prefix:
+            raise _jpeg_truncated(image_path)
+    return prefix[0]
+
+
+def _skip_jpeg_segment(fh: BinaryIO, image_path: str) -> None:
+    """Validate and skip one variable-length JPEG marker segment."""
+    length_bytes = fh.read(2)
+    if len(length_bytes) < 2:
+        raise _jpeg_truncated(image_path)
+    segment_length = struct.unpack(">H", length_bytes)[0]
+    if segment_length < 2:
+        raise ValueError(f"Invalid JPEG segment length in '{image_path}'.")
+    fh.seek(segment_length - 2, 1)
+
+
 def _jpeg_dimensions(fh: BinaryIO, image_path: str) -> tuple[int, int]:
     """Scan JPEG marker segments up to the first SOF header for (width, height)."""
-    def truncated() -> ValueError:
-        return ValueError(f"Truncated JPEG header in '{image_path}'.")
-
     if fh.read(2) != b"\xff\xd8":
         raise ValueError(f"'{image_path}' is not a valid JPEG file.")
     while True:
-        prefix = fh.read(1)
-        if not prefix:
-            raise truncated()
-        if prefix != b"\xff":
-            raise ValueError(
-                f"Failed to read JPEG dimensions from '{image_path}'."
-            )
-        # Skip fill bytes (repeated 0xFF) before the marker code.
-        while prefix == b"\xff":
-            prefix = fh.read(1)
-            if not prefix:
-                raise truncated()
-        marker = prefix[0]
+        marker = _read_jpeg_marker(fh, image_path)
         if marker in _SOF_MARKERS:
             header = fh.read(7)
             if len(header) < 7:
-                raise truncated()
+                raise _jpeg_truncated(image_path)
             return struct.unpack(">HH", header[3:7])
         if marker in (0xD9, 0xDA):
-            raise ValueError(
-                f"Failed to read JPEG dimensions from '{image_path}'."
-            )
+            raise ValueError(f"Failed to read JPEG dimensions from '{image_path}'.")
         if 0xD0 <= marker <= 0xD7 or marker == 0x01:
             continue
-        length_bytes = fh.read(2)
-        if len(length_bytes) < 2:
-            raise truncated()
-        segment_length = struct.unpack(">H", length_bytes)[0]
-        if segment_length < 2:
-            raise ValueError(
-                f"Invalid JPEG segment length in '{image_path}'."
-            )
-        fh.seek(segment_length - 2, 1)
+        _skip_jpeg_segment(fh, image_path)
 
 
 def _bmp_dimensions(fh: BinaryIO, image_path: str) -> tuple[int, int]:
@@ -806,6 +812,25 @@ def _csv_row(
     return [index, *hexes, *padding, *trailing]
 
 
+def _manifest_hexes(
+    cells: Sequence[str | None], manifest_path: str
+) -> list[str]:
+    """Validate and return the populated color cells of one manifest row."""
+    hexes: list[str] = []
+    for cell in cells:
+        if not cell:
+            break  # rows shorter than the batch's max anchor count pad with ""
+        color = cell.upper().removeprefix("#")
+        if _HEX_COLOR_RE.fullmatch(color) is None:
+            raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
+        hexes.append(color)
+    if len(hexes) < MIN_ANCHORS or any(cells[len(hexes):]):
+        # Fewer than two populated colors, or an empty cell followed
+        # by a populated one (interior gap).
+        raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
+    return hexes
+
+
 def _read_previous_manifest(output_folder: str) -> set[str]:
     """Return filenames owned by the previous batch manifest."""
     manifest_path = os.path.join(output_folder, "colors.csv")
@@ -826,18 +851,7 @@ def _read_previous_manifest(output_folder: str) -> set[str]:
             if index < 0:
                 raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
             cells = [row[f"color_{j + 1}_hex"] for j in range(count)]
-            hexes = []
-            for cell in cells:
-                if not cell:
-                    break  # rows shorter than the batch's max anchor count pad with ""
-                color = cell.upper().removeprefix("#")
-                if _HEX_COLOR_RE.fullmatch(color) is None:
-                    raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
-                hexes.append(color)
-            if len(hexes) < MIN_ANCHORS or any(cells[len(hexes):]):
-                # Fewer than two populated colors, or an empty cell followed
-                # by a populated one (interior gap).
-                raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
+            hexes = _manifest_hexes(cells, manifest_path)
             if has_curve and row["curve"] not in CURVES:
                 raise ValueError(f"Invalid batch manifest '{manifest_path}'.")
             owned.add(_variation_filename(index, hexes))
