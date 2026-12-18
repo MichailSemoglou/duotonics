@@ -22,7 +22,8 @@ List the tests, metrics, or sample outputs that confirm the behavior.
 
 - [ ] `pytest`
 - [ ] `ruff check .`
-- [ ] `mypy duotone_generator.py`
+- [ ] `mypy`
+- [ ] `codespell .`
 - [ ] Relevant CLI or library workflows and error paths
 - [ ] Documentation and changelog updated for public changes
 - [ ] Compatibility and reproducibility impacts reviewed

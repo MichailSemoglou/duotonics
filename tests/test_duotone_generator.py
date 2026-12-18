@@ -2,8 +2,8 @@
 Tests for duotone_generator.py
 
 Run with:
-    python -m pip install -e . -r requirements-dev.txt
-    pytest test_duotone_generator.py
+    python -m pip install -e ".[test]"
+    pytest tests/test_duotone_generator.py
 """
 
 import csv
@@ -23,14 +23,14 @@ import pytest
 
 import duotone_generator as dg
 
-SCRIPT = Path(__file__).resolve().parent / "duotone_generator.py"
+SCRIPT = Path(dg.__file__).resolve()
 DUOTONICS = Path(sysconfig.get_path("scripts")) / (
     "duotonics.exe" if os.name == "nt" else "duotonics"
 )
 
 
 def test_version_is_exposed():
-    assert dg.__version__ == "1.1.0"
+    assert dg.__version__ == "1.2.0"
     assert importlib.metadata.version("duotonics") == dg.__version__
 
 
@@ -522,7 +522,14 @@ class TestImageHeaders:
         with pytest.raises(ValueError, match="DIB header"):
             dg._read_image_dimensions(str(path), ".bmp")
 
-    @pytest.mark.parametrize("value", ["#+1AABB", "#-1AABB", "#１２３４５６"])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "#+1AABB",
+            "#-1AABB",
+            "#１２３４５６",  # noqa: RUF001 - fullwidth digits must be rejected
+        ],
+    )
     def test_non_ascii_hex_is_rejected(self, value):
         with pytest.raises(ValueError, match="Invalid hex color"):
             dg.hex_to_rgb(value)
@@ -596,7 +603,10 @@ class TestConvertToDuotone:
             reader = csv.DictReader(f)
             for row in reader:
                 idx = int(row["variation"])
-                expected_name = f"{idx:03d}_{row['color_1_hex'].lstrip('#')}_{row['color_2_hex'].lstrip('#')}.png"
+                expected_name = (
+                    f"{idx:03d}_{row['color_1_hex'].lstrip('#')}_"
+                    f"{row['color_2_hex'].lstrip('#')}.png"
+                )
                 assert (folder / expected_name).exists(), \
                     f"File {expected_name} not found"
 
@@ -888,6 +898,16 @@ class TestConvertToDuotone:
         empty.touch()
         with pytest.raises(ValueError, match="file is empty"):
             dg.convert_to_duotone(str(empty))
+
+    def test_undecodable_image_raises(self, tmp_path):
+        # A valid 24-byte PNG header with no image data passes the dimension
+        # check, so decoding is what must reject the file.
+        corrupt = tmp_path / "corrupt.png"
+        corrupt.write_bytes(
+            b"\x89PNG\r\n\x1a\n" + b"\x00" * 8 + struct.pack(">II", 4, 4)
+        )
+        with pytest.raises(ValueError, match="Failed to load image"):
+            dg.convert_to_duotone(str(corrupt))
 
     def test_oversized_image_raises(self, source_image, monkeypatch):
         # A 16x16 source with the limit patched down to 8 exercises the guard
@@ -1287,6 +1307,13 @@ class TestMain:
             dg.main([str(tmp_path / "nonexistent.png")])
         assert exc_info.value.code == 1
 
+    def test_cli_version_prints_version(self, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            dg.main(["--version"])
+        assert exc_info.value.code == 0
+        output = capsys.readouterr().out.strip()
+        assert output.endswith(f" {dg.__version__}")
+
     def test_no_arguments_launches_gui(self, monkeypatch):
         calls = []
         monkeypatch.setattr(dg, "select_image", lambda: calls.append(True))
@@ -1310,8 +1337,12 @@ class TestMain:
     def test_cli_seed_is_reproducible(self, source_image, tmp_path):
         dg.main([source_image, "-o", str(tmp_path / "a"), "--seed", "7"])
         dg.main([source_image, "-o", str(tmp_path / "b"), "--seed", "7"])
-        names_a = sorted(p.name for p in (tmp_path / "a" / "source_duotone_variations").glob("*.png"))
-        names_b = sorted(p.name for p in (tmp_path / "b" / "source_duotone_variations").glob("*.png"))
+        names_a = sorted(
+            p.name for p in (tmp_path / "a" / "source_duotone_variations").glob("*.png")
+        )
+        names_b = sorted(
+            p.name for p in (tmp_path / "b" / "source_duotone_variations").glob("*.png")
+        )
         assert names_a == names_b
         assert len(names_a) == 100
 
@@ -1346,7 +1377,7 @@ class TestMain:
     def test_cli_colors_conflicts_with_count_and_seed(self, source_image):
         for extra in (["--count", "5"], ["--seed", "1"]):
             with pytest.raises(SystemExit) as exc_info:
-                dg.main([source_image, "--colors", "#2CD2B4,#DC1E5A"] + extra)
+                dg.main([source_image, "--colors", "#2CD2B4,#DC1E5A", *extra])
             assert exc_info.value.code == 2
 
     def test_cli_invalid_hex_exits_with_usage_error(self, source_image):
