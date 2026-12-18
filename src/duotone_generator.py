@@ -102,13 +102,25 @@ def select_image() -> None:
 
 
 def generate_random_color(rng: random.Random | None = None) -> list[int]:
-    """Generate a random RGB color, optionally from a seeded Random instance."""
+    """
+    Generate a random RGB color, optionally from a seeded Random instance.
+
+    Examples:
+        >>> generate_random_color(random.Random(7))
+        [165, 77, 202]
+    """
     source = rng if rng is not None else random
     return [source.randint(0, 255) for _ in range(3)]
 
 
 def rgb_to_hex(color: list[int]) -> str:
-    """Convert an RGB list to a hex string."""
+    """
+    Convert an RGB list to a hex string.
+
+    Examples:
+        >>> rgb_to_hex([44, 210, 180])
+        '#2CD2B4'
+    """
     return f"#{color[0]:02X}{color[1]:02X}{color[2]:02X}"
 
 
@@ -118,6 +130,10 @@ def hex_to_rgb(value: str) -> list[int]:
 
     Accepts '#RRGGBB' and 'RRGGBB', case-insensitively.
     Raises ValueError for anything else.
+
+    Examples:
+        >>> hex_to_rgb("#2CD2B4")
+        [44, 210, 180]
     """
     text = value.strip().removeprefix("#")
     if _HEX_COLOR_RE.fullmatch(text) is None:
@@ -131,6 +147,10 @@ def parse_color_spec(spec: str) -> list[list[int]]:
 
     Raises ValueError if the spec does not hold MIN_ANCHORS to MAX_ANCHORS
     hex colors or any part is not a valid hex color.
+
+    Examples:
+        >>> parse_color_spec("#000000,#FFFFFF")
+        [[0, 0, 0], [255, 255, 255]]
     """
     parts = spec.split(",")
     if not MIN_ANCHORS <= len(parts) <= MAX_ANCHORS:
@@ -568,6 +588,11 @@ def create_duotone_image(
     Raises:
         ValueError: If space is not one of 'srgb', 'linear', 'oklab', curve
             is not one of CURVES, or the anchor count is not two to four.
+
+    Examples:
+        >>> key = np.zeros((1, 1), dtype=np.float32)
+        >>> create_duotone_image(key, [255, 0, 0], [0, 0, 255])[0, 0].tolist()
+        [0, 0, 255]
     """
     _validate_space(space)
     _validate_curve(curve)
