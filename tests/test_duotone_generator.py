@@ -899,6 +899,16 @@ class TestConvertToDuotone:
         with pytest.raises(ValueError, match="file is empty"):
             dg.convert_to_duotone(str(empty))
 
+    def test_undecodable_image_raises(self, tmp_path):
+        # A valid 24-byte PNG header with no image data passes the dimension
+        # check, so decoding is what must reject the file.
+        corrupt = tmp_path / "corrupt.png"
+        corrupt.write_bytes(
+            b"\x89PNG\r\n\x1a\n" + b"\x00" * 8 + struct.pack(">II", 4, 4)
+        )
+        with pytest.raises(ValueError, match="Failed to load image"):
+            dg.convert_to_duotone(str(corrupt))
+
     def test_oversized_image_raises(self, source_image, monkeypatch):
         # A 16x16 source with the limit patched down to 8 exercises the guard
         # without allocating a real gigapixel image.
