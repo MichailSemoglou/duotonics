@@ -12,7 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `duotonics --version` prints the installed version and exits. The bug report template now asks for that output, the operating system, the Python version, and the failing command.
 - `tests/test_installed_distribution.py` builds the wheel, installs it into a clean virtual environment, imports the library to check its version, and runs `duotonics --help`, `duotonics --version`, and a seeded two-variation batch on the bundled sample image (`pytest -m install tests/test_installed_distribution.py`).
 - `tests/benchmark_batch.py` times a fixed 100-variation batch on the bundled sample image and records the Python, OpenCV, and NumPy versions (`python tests/benchmark_batch.py`).
-- `.github/dependabot.yml` configures weekly updates for GitHub Actions and Python dependencies.
 - `Makefile` adds a `check` target that runs the same commands as the CI `checks` job. The CI workflow adds that `checks` job (ruff, mypy, codespell, bandit, pip-audit, build, `twine check`, clean-environment install test, and coverage), a nightly schedule, and a `dist` artifact that `publish.yml` consumes.
 
 ### Changed
