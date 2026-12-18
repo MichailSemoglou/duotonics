@@ -522,7 +522,14 @@ class TestImageHeaders:
         with pytest.raises(ValueError, match="DIB header"):
             dg._read_image_dimensions(str(path), ".bmp")
 
-    @pytest.mark.parametrize("value", ["#+1AABB", "#-1AABB", "#１２３４５６"])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "#+1AABB",
+            "#-1AABB",
+            "#１２３４５６",  # noqa: RUF001 - fullwidth digits must be rejected
+        ],
+    )
     def test_non_ascii_hex_is_rejected(self, value):
         with pytest.raises(ValueError, match="Invalid hex color"):
             dg.hex_to_rgb(value)
@@ -596,7 +603,10 @@ class TestConvertToDuotone:
             reader = csv.DictReader(f)
             for row in reader:
                 idx = int(row["variation"])
-                expected_name = f"{idx:03d}_{row['color_1_hex'].lstrip('#')}_{row['color_2_hex'].lstrip('#')}.png"
+                expected_name = (
+                    f"{idx:03d}_{row['color_1_hex'].lstrip('#')}_"
+                    f"{row['color_2_hex'].lstrip('#')}.png"
+                )
                 assert (folder / expected_name).exists(), \
                     f"File {expected_name} not found"
 
@@ -1310,8 +1320,12 @@ class TestMain:
     def test_cli_seed_is_reproducible(self, source_image, tmp_path):
         dg.main([source_image, "-o", str(tmp_path / "a"), "--seed", "7"])
         dg.main([source_image, "-o", str(tmp_path / "b"), "--seed", "7"])
-        names_a = sorted(p.name for p in (tmp_path / "a" / "source_duotone_variations").glob("*.png"))
-        names_b = sorted(p.name for p in (tmp_path / "b" / "source_duotone_variations").glob("*.png"))
+        names_a = sorted(
+            p.name for p in (tmp_path / "a" / "source_duotone_variations").glob("*.png")
+        )
+        names_b = sorted(
+            p.name for p in (tmp_path / "b" / "source_duotone_variations").glob("*.png")
+        )
         assert names_a == names_b
         assert len(names_a) == 100
 
@@ -1346,7 +1360,7 @@ class TestMain:
     def test_cli_colors_conflicts_with_count_and_seed(self, source_image):
         for extra in (["--count", "5"], ["--seed", "1"]):
             with pytest.raises(SystemExit) as exc_info:
-                dg.main([source_image, "--colors", "#2CD2B4,#DC1E5A"] + extra)
+                dg.main([source_image, "--colors", "#2CD2B4,#DC1E5A", *extra])
             assert exc_info.value.code == 2
 
     def test_cli_invalid_hex_exits_with_usage_error(self, source_image):
