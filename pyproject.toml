@@ -70,10 +70,60 @@ filterwarnings = [
     "error",
 ]
 
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # Pyflakes
+    "I",   # isort import ordering
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "C90", # McCabe complexity
+    "UP",  # pyupgrade
+    "RUF", # Ruff-specific rules
+]
+# No ignored rules today. Every future entry must carry a comment naming the
+# rule, the reason, and the scope it applies to.
+ignore = []
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.mypy]
+# mypy 2.4 no longer accepts a 3.9 target; the CI matrix still runs the
+# test suite on 3.9.
+python_version = "3.10"
+files = ["src"]
+warn_unused_configs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+# `strict = true` is deferred: the public surface is annotated first, and
+# module-wide strictness follows after review.
+
+[tool.codespell]
+skip = "*.png,*.jpg,*.jpeg,*.pyc,*.whl,*.gz,.venv,.git,dist,build,*.egg-info,.mypy_cache,.pytest_cache,.ruff_cache"
+# Lowercase comma-separated project terms codespell must accept.
+ignore-words-list = "duotone,duotonics,oklab"
+
 [tool.coverage.run]
 branch = true
 source = ["duotone_generator"]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 75
+# Excludes the __main__ guard and the tkinter GUI entry point above.
+fail_under = 90
+exclude_lines = [
+    'pragma: no cover',
+    'if __name__ == "__main__":',
+    'def select_image\(',
+]
