@@ -23,7 +23,7 @@ import pytest
 
 import duotone_generator as dg
 
-SCRIPT = Path(__file__).resolve().parent / "duotone_generator.py"
+SCRIPT = Path(dg.__file__).resolve()
 DUOTONICS = Path(sysconfig.get_path("scripts")) / (
     "duotonics.exe" if os.name == "nt" else "duotonics"
 )

@@ -39,6 +39,7 @@ Changelog = "https://github.com/MichailSemoglou/duotonics/blob/main/CHANGELOG.md
 duotonics = "duotone_generator:main"
 
 [tool.setuptools]
+package-dir = {"" = "src"}
 py-modules = ["duotone_generator"]
 
 [tool.setuptools.dynamic]
