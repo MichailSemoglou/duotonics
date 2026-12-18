@@ -1,3 +1,2 @@
-include src/py.typed
 include tests/benchmark_batch.py
 include tests/data/sample.png

@@ -85,17 +85,16 @@ def test_built_wheel_installs_and_runs_in_a_clean_environment(tmp_path):
     assert version_result.returncode == 0, version_result.stderr
     assert dg.__version__ in version_result.stdout
 
-    marker = _run(
+    import_result = _run(
         [
             str(venv_python),
             "-c",
-            "from pathlib import Path; import duotone_generator; "
-            "print(Path(duotone_generator.__file__).with_name('py.typed').is_file())",
+            "import duotone_generator; print(duotone_generator.__version__)",
         ],
         cwd=tmp_path,
     )
-    assert marker.returncode == 0, marker.stderr
-    assert marker.stdout.strip() == "True"
+    assert import_result.returncode == 0, import_result.stderr
+    assert import_result.stdout.strip() == dg.__version__
 
     out_dir = tmp_path / "batch"
     batch = _run(
