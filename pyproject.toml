@@ -30,7 +30,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Processing",
 ]
 dependencies = [
-    "opencv-python-headless>=4.5.5,<5",
+    "opencv-python-headless>=4.5.5,<6",
     "numpy>=1.22,<3",
 ]
 
