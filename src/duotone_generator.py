@@ -1203,6 +1203,11 @@ def main(argv: list[str] | None = None) -> None:
         description="Generate duotone variations of an image."
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    parser.add_argument(
         "image",
         nargs="?",
         help="Path to the source image (JPEG, PNG, BMP). "

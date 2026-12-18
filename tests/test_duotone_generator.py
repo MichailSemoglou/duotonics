@@ -1307,6 +1307,13 @@ class TestMain:
             dg.main([str(tmp_path / "nonexistent.png")])
         assert exc_info.value.code == 1
 
+    def test_cli_version_prints_version(self, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            dg.main(["--version"])
+        assert exc_info.value.code == 0
+        output = capsys.readouterr().out.strip()
+        assert output.endswith(f" {dg.__version__}")
+
     def test_no_arguments_launches_gui(self, monkeypatch):
         calls = []
         monkeypatch.setattr(dg, "select_image", lambda: calls.append(True))
