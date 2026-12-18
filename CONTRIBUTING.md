@@ -2,12 +2,12 @@
 
 ## Development setup
 
-Duotonics supports Python 3.9 through 3.13. Create a virtual environment, then install the package and development dependencies:
+Duotonics supports Python 3.9 through 3.13. Create a virtual environment, then install the package with its test dependencies:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # On Windows, use `.venv\Scripts\activate`.
-python -m pip install -e . -r requirements-dev.txt
+python -m pip install -e ".[test]"
 ```
 
 On Python 3.10 or higher, also install the static-analysis and security tools:
@@ -26,19 +26,15 @@ python -m pip install -r requirements-quality.txt
 
 ## Verification
 
-Run the checks that cover your change before opening a pull request:
+From an activated virtual environment with the package and quality tools installed, run the full local gate:
 
 ```bash
-pytest --cov --cov-report=term-missing
-ruff check .
-mypy duotone_generator.py
-bandit -r duotone_generator.py
-pip-audit
-python -m build
-python -m twine check dist/*
+make check
 ```
 
-For image-output changes, also run the CLI on a real image and inspect the PNG and CSV sidecars.
+The `check` target runs the same commands as the CI `checks` job: `ruff check .`, `mypy`, `codespell .`, `bandit -r src/duotone_generator.py`, `pip-audit`, `python -m build`, `python -m twine check dist/*`, the clean-environment wheel install test (`pytest -m install tests/test_installed_distribution.py`), and the coverage run (`pytest --cov --cov-report=term-missing --cov-report=xml`). On Windows without `make`, run those commands directly from an activated environment.
+
+For image-output changes, also run the CLI on a real image and inspect the PNG and CSV sidecars. To measure batch performance on the bundled sample, run `python tests/benchmark_batch.py`.
 
 ## Pull requests
 

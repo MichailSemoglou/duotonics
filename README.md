@@ -14,7 +14,7 @@ Duotonics is a Python application for reproducible two-color imaging. It blends 
 - Produces a **`colors.csv` sidecar** listing every variation's anchor colors and tone curve for easy reference and sharing
 - Produces a **`metrics.csv` sidecar** reporting mean, median, and 95th-percentile CIEDE2000 (Sharma, Wu & Dalal, 2005) for every variation against its Oklab-rendered perceptual reference
 - Tone curves (`linear`, `gamma`, `sigmoid`, `spline`) that reshape how source tones move through the duotone (`--curve`)
-- Command-line mode with reproducible batches (`--seed`), configurable variation count (`--count`), explicit color groups of two to four colors (`--colors`), blend space (`--space srgb|linear|oklab`), and tone curve (`--curve`)
+- Command-line mode with reproducible batches (`--seed`), configurable variation count (`--count`), explicit color groups of two to four colors (`--colors`), blend space (`--space srgb|linear|oklab`), tone curve (`--curve`), and version reporting (`--version`)
 - Uses OpenCV for efficient image processing
 
 ## Example batch
@@ -56,7 +56,7 @@ duotonics
 Direct script execution remains available from a source checkout:
 
 ```bash
-python3 duotone_generator.py
+python3 src/duotone_generator.py
 ```
 
 1. A file dialog will open. Select the image you want to process, then choose an output directory.
@@ -71,8 +71,10 @@ Pass the image path as an argument to run without any dialogs, suitable for scri
 
 ```bash
 duotonics path/to/image.png [--output-dir DIR] [--count N] [--seed S] [--colors "HEX1,HEX2[,HEX3[,HEX4]]"] [--space {srgb,linear,oklab}] [--curve {linear,gamma,sigmoid,spline}]
+duotonics --version
 ```
 
+- `--version`: print the installed version and exit.
 - `-o, --output-dir DIR`: place the output folder under DIR instead of alongside the source image.
 - `--count N`: number of random variations (default: 100).
 - `--seed S`: reproduce a batch exactly by reusing its seed.
@@ -129,11 +131,18 @@ It returns the output folder path and a list of `[index, color_1_hex, ..., color
 
 ## Development
 
-Install the package in editable mode with its development dependencies, then run the test suite with coverage:
+Install the package in editable mode with its test dependencies, then run the test suite with coverage:
 
 ```bash
-python -m pip install -e . -r requirements-dev.txt
+python -m pip install -e ".[test]"
 pytest --cov --cov-report=term-missing
+```
+
+For the full local gate, install the quality tools and run `make check` (the same commands as the CI `checks` job; see [CONTRIBUTING.md](https://github.com/MichailSemoglou/duotonics/blob/main/CONTRIBUTING.md)):
+
+```bash
+python -m pip install -r requirements-quality.txt
+make check
 ```
 
 Build and check the wheel and source distribution with:
@@ -141,6 +150,18 @@ Build and check the wheel and source distribution with:
 ```bash
 python -m build
 python -m twine check dist/*
+```
+
+To install the built wheel into a fresh virtual environment and exercise the console command end to end, run:
+
+```bash
+pytest -m install tests/test_installed_distribution.py
+```
+
+To time a fixed 100-variation batch on the bundled sample image and record the Python, OpenCV, and NumPy versions, run:
+
+```bash
+python tests/benchmark_batch.py
 ```
 
 ## Community
