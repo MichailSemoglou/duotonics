@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "duotonics"
-dynamic = ["dependencies", "version"]
+dynamic = ["version"]
 description = "Reproducible duotone image processing with OpenCV and NumPy, available as a Python CLI, library, and tkinter GUI."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -15,6 +15,7 @@ authors = [
 ]
 keywords = ["duotone", "image-processing", "opencv", "numpy", "color"]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Intended Audience :: End Users/Desktop",
@@ -27,6 +28,18 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Graphics",
     "Topic :: Scientific/Engineering :: Image Processing",
+]
+dependencies = [
+    "opencv-python-headless>=4.5.5,<5",
+    "numpy>=1.22,<3",
+]
+
+[project.optional-dependencies]
+test = [
+    "build>=1.2",
+    "pytest>=8",
+    "pytest-cov>=7.1,<8",
+    "twine>=5",
 ]
 
 [project.urls]
@@ -43,7 +56,6 @@ package-dir = {"" = "src"}
 py-modules = ["duotone_generator"]
 
 [tool.setuptools.dynamic]
-dependencies = {file = ["requirements.txt"]}
 version = {attr = "duotone_generator.__version__"}
 
 [tool.coverage.run]
