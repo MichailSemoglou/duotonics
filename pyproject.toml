@@ -58,6 +58,18 @@ py-modules = ["duotone_generator"]
 [tool.setuptools.dynamic]
 version = {attr = "duotone_generator.__version__"}
 
+[tool.pytest.ini_options]
+testpaths = ["tests", "src"]
+addopts = "--durations=10 --doctest-modules -m 'not install'"
+markers = [
+    "install: builds and installs the wheel into a clean virtual environment (excluded from the default run)",
+]
+filterwarnings = [
+    # The OpenCV and NumPy versions used in CI emit no warnings today. Add an
+    # ignore only with a comment naming the source and the reason.
+    "error",
+]
+
 [tool.coverage.run]
 branch = true
 source = ["duotone_generator"]

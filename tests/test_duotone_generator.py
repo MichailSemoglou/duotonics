@@ -2,8 +2,8 @@
 Tests for duotone_generator.py
 
 Run with:
-    python -m pip install -e . -r requirements-dev.txt
-    pytest test_duotone_generator.py
+    python -m pip install -e ".[test]"
+    pytest tests/test_duotone_generator.py
 """
 
 import csv
