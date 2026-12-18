@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-18
+
+### Added
+
+- `duotonics --version` prints the installed version and exits. The bug report template now asks for that output, the operating system, the Python version, and the failing command.
+- The wheel ships a PEP 561 `py.typed` marker, and `tests/test_installed_distribution.py` builds the wheel, installs it into a clean virtual environment, and runs `duotonics --help`, `duotonics --version`, and a seeded two-variation batch on the bundled sample image (`pytest -m install tests/test_installed_distribution.py`).
+- `tests/benchmark_batch.py` times a fixed 100-variation batch on the bundled sample image and records the Python, OpenCV, and NumPy versions (`python tests/benchmark_batch.py`).
+- `.github/dependabot.yml` configures weekly updates for GitHub Actions and Python dependencies.
+- `Makefile` adds a `check` target that runs the same commands as the CI `checks` job. The CI workflow adds that `checks` job (ruff, mypy, codespell, bandit, pip-audit, build, `twine check`, clean-environment install test, and coverage), a nightly schedule, and a `dist` artifact that `publish.yml` consumes.
+
+### Changed
+
+- Packaging uses a `src/` layout with the module at `src/duotone_generator.py` and tests under `tests/`. Migration: when invoking the script directly from a source checkout, replace `python3 duotone_generator.py` with `python3 src/duotone_generator.py`; the import name, the `duotonics` console script, and all output contracts are unchanged.
+- Runtime dependencies are declared directly in `pyproject.toml` with a `test` extra (`python -m pip install -e ".[test]"`). `requirements.txt` remains available for the development environment and no longer feeds package metadata.
+- Pytest runs doctests, treats warnings as errors, reports the ten slowest tests, and excludes the `install`-marked wheel test from the default run. Coverage excludes the `__main__` guard and tkinter GUI entry point and now enforces a 90 percent branch-coverage floor.
+- `publish.yml` downloads the distribution artifact built by `tests.yml` instead of rebuilding, and fails when the release tag (`github.ref_name`) does not match the built version.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added
@@ -21,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Internal cleanup with no output change: a single shared hex-color pattern, `space`/`curve` validators, variation-filename and sidecar-row builders, and anchor-to-blend-space conversion now back the CLI and library paths, and the image-header reader and transactional batch publisher are split into smaller helpers. This cleanup changes no output: seeded batches, filenames, and CSV schemas stay byte-identical.
 - CLI and GUI error handling now catch `ValueError`, `OSError`, and `RuntimeError` instead of every `Exception`; unexpected errors surface as a traceback with a nonzero exit code instead of a one-line `Error:` message.
 
-## [1.0.0]
+## [1.0.0] - 2026-11-27
 
 This is the first Duotonics release. It provides the following capabilities:
 

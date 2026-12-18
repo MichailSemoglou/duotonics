@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+# Plain string literal so setuptools reads the version without importing this
+# module, whose OpenCV and NumPy dependencies are absent from the build env.
+__version__ = "1.2.0"
+
 import argparse
 import contextlib
 import csv
@@ -19,8 +23,6 @@ from typing import BinaryIO
 
 import cv2
 import numpy as np
-
-__version__ = "1.1.0"
 
 DEFAULT_VARIATION_COUNT = 100
 
