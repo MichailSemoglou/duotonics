@@ -71,8 +71,6 @@ _SRGB_TO_XYZ = np.array((
 ), dtype=np.float32)
 _D65_WHITE = np.array((0.95047, 1.0, 1.08883), dtype=np.float32)
 
-# Single shared pattern for RRGGBB hex colors, used by hex_to_rgb and by the
-# batch-manifest reader.
 _HEX_COLOR_RE = re.compile(r"[0-9A-Fa-f]{6}")
 
 
@@ -94,7 +92,6 @@ def select_image() -> None:
     output_dir = filedialog.askdirectory(title="Select output directory")
     if not output_dir:
         return
-    # Surface each conversion failure in the GUI rather than hiding it.
     try:
         output_folder, records = convert_to_duotone(image_path, output_dir=output_dir)
     except (ValueError, OSError, RuntimeError) as e:
@@ -1039,6 +1036,136 @@ def _batch_output_folder(
         _cleanup_workdir(workdir, output_folder, published, preserve_workdir)
 
 
+def _validate_batch_arguments(
+    count: int,
+    colors: Sequence[Sequence[list[int]]] | None,
+    space: str,
+    curve: str,
+) -> None:
+    """Validate convert_to_duotone arguments before any file access."""
+    _validate_space(space)
+    _validate_curve(curve)
+    if colors is None:
+        if count < 1:
+            raise ValueError(f"count must be at least 1, got {count}.")
+    elif not colors:
+        raise ValueError("colors must contain at least one color specification.")
+    else:
+        _validate_color_specs(colors)
+
+
+def _build_color_specs(
+    count: int,
+    seed: int | None,
+    colors: Sequence[Sequence[list[int]]] | None,
+) -> list[Sequence[list[int]]]:
+    """Return explicit specs, or a seeded batch of random color pairs."""
+    if colors is not None:
+        return list(colors)
+    # Seeded colors support reproducible art direction, not security.
+    rng = random.Random(seed)  # nosec B311
+    return [
+        (generate_random_color(rng), generate_random_color(rng))
+        for _ in range(count)
+    ]
+
+
+def _delta_e_statistics(
+    key: np.ndarray,
+    duotone: np.ndarray,
+    spec: Sequence[list[int]],
+) -> tuple[float, float, float]:
+    """Return rounded mean, median, and p95 CIEDE2000 for one variation."""
+    # Per-pixel CIEDE2000 (Sharma, Wu & Dalal, 2005) between this variation
+    # and its perceptual reference: the same anchors blended in Oklab over
+    # the same key. In the 'oklab' space this measures only quantization
+    # error; in the other spaces it measures the perceptual cost of that
+    # blend space.
+    height, width = key.shape
+    tile_rows = max(1, _CIEDE2000_TILE_PIXELS // width)
+    delta_e = np.empty((height, width), dtype=np.float32)
+    for row_start in range(0, height, tile_rows):
+        row_end = min(row_start + tile_rows, height)
+        delta_e[row_start:row_end] = _duotone_delta_e00_tile(
+            key[row_start:row_end],
+            duotone[row_start:row_end],
+            spec,
+        )
+    return (
+        round(float(delta_e.mean()), 4),
+        round(float(np.median(delta_e)), 4),
+        round(float(np.percentile(delta_e, 95)), 4),
+    )
+
+
+def _render_variations(
+    staged_folder: str,
+    key: np.ndarray,
+    specs: Sequence[Sequence[list[int]]],
+    spec_hexes: list[list[str]],
+    space: str,
+) -> tuple[
+    list[list[int | str]],
+    list[tuple[int, list[str], str, float, float, float]],
+]:
+    """Render each variation PNG and collect sidecar records."""
+    color_records: list[list[int | str]] = []
+    metric_records: list[tuple[int, list[str], str, float, float, float]] = []
+    for i, spec in enumerate(specs):
+        # The key is already curved, so pass curve="linear" explicitly:
+        # create_duotone_image must not curve it a second time.
+        duotone = create_duotone_image(
+            key, spec[0], spec[1], space, curve="linear",
+            extra_colors=spec[2:],
+        )
+
+        hexes = spec_hexes[i]
+        filename = _variation_filename(i, (h.removeprefix("#") for h in hexes))
+        output_path = os.path.join(staged_folder, filename)
+        if not cv2.imwrite(output_path, duotone):
+            raise OSError(f"Failed to write '{output_path}'.")
+        color_records.append([i, *hexes])
+        mean, median, p95 = _delta_e_statistics(key, duotone, spec)
+        metric_records.append((i, hexes, space, mean, median, p95))
+    return color_records, metric_records
+
+
+def _write_colors_sidecar(
+    staged_folder: str,
+    color_columns: Sequence[str],
+    max_colors: int,
+    spec_hexes: Sequence[Sequence[str]],
+    curve: str,
+) -> None:
+    """Write colors.csv listing each variation's anchors and tone curve."""
+    csv_path = os.path.join(staged_folder, "colors.csv")
+    with open(csv_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["variation", *color_columns, "curve"])
+        for i, hexes in enumerate(spec_hexes):
+            writer.writerow(_csv_row(i, hexes, max_colors, [curve]))
+
+
+def _write_metrics_sidecar(
+    staged_folder: str,
+    color_columns: Sequence[str],
+    max_colors: int,
+    metric_records: Sequence[tuple[int, list[str], str, float, float, float]],
+) -> None:
+    """Write metrics.csv reporting each variation's blend-space distance."""
+    metrics_path = os.path.join(staged_folder, "metrics.csv")
+    with open(metrics_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            ["variation", *color_columns, "space",
+             "mean_deltaE00", "median_deltaE00", "p95_deltaE00"]
+        )
+        for index, hexes, space_name, mean, median, p95 in metric_records:
+            writer.writerow(
+                _csv_row(index, hexes, max_colors, [space_name, mean, median, p95])
+            )
+
+
 def convert_to_duotone(
     image_path: str,
     output_dir: str | None = None,
@@ -1125,30 +1252,12 @@ def convert_to_duotone(
         preserved. If generation fails or unrelated files change during
         generation, the previous output remains unchanged.
     """
-    _validate_space(space)
-    _validate_curve(curve)
-    if colors is None:
-        if count < 1:
-            raise ValueError(f"count must be at least 1, got {count}.")
-    elif not colors:
-        raise ValueError("colors must contain at least one color specification.")
-    else:
-        _validate_color_specs(colors)
+    _validate_batch_arguments(count, colors, space, curve)
 
     # The curve remaps the tonal key once, before any blending; the metrics
-    # reference below then compares against Oklab over the same curved key.
+    # reference then compares against Oklab over the same curved key.
     key = _apply_curve(_duotone_key(_load_image(image_path), space), curve)
-
-    specs: list[Sequence[list[int]]]
-    if colors is None:
-        # Seeded colors support reproducible art direction, not security.
-        rng = random.Random(seed)  # nosec B311
-        specs = [
-            (generate_random_color(rng), generate_random_color(rng))
-            for _ in range(count)
-        ]
-    else:
-        specs = list(colors)
+    specs = _build_color_specs(count, seed, colors)
 
     stem = os.path.splitext(os.path.basename(image_path))[0]
     base = output_dir if output_dir is not None else os.path.dirname(image_path)
@@ -1164,69 +1273,21 @@ def convert_to_duotone(
     with _batch_output_folder(
         output_folder, base, stem, planned_files
     ) as staged_folder:
-        color_records: list[list[int | str]] = []
-        metric_records: list[tuple[int, list[str], str, float, float, float]] = []
-        for i, spec in enumerate(specs):
-            # The key is already curved, so pass curve="linear" explicitly:
-            # create_duotone_image must not curve it a second time.
-            duotone = create_duotone_image(
-                key, spec[0], spec[1], space, curve="linear",
-                extra_colors=spec[2:],
-            )
-
-            hexes = spec_hexes[i]
-            filename = _variation_filename(i, (h.removeprefix("#") for h in hexes))
-            output_path = os.path.join(staged_folder, filename)
-            if not cv2.imwrite(output_path, duotone):
-                raise OSError(f"Failed to write '{output_path}'.")
-            color_records.append([i, *hexes])
-
-            # Per-pixel CIEDE2000 (Sharma, Wu & Dalal, 2005) between this
-            # variation and its perceptual reference: the same anchors
-            # blended in Oklab over the same key. In the 'oklab' space this
-            # measures only quantization error; in the other spaces it
-            # measures the perceptual cost of that blend space.
-            height, width = key.shape
-            tile_rows = max(1, _CIEDE2000_TILE_PIXELS // width)
-            delta_e = np.empty((height, width), dtype=np.float32)
-            for row_start in range(0, height, tile_rows):
-                row_end = min(row_start + tile_rows, height)
-                delta_e[row_start:row_end] = _duotone_delta_e00_tile(
-                    key[row_start:row_end],
-                    duotone[row_start:row_end],
-                    spec,
-                )
-            metric_records.append((
-                i, hexes, space,
-                round(float(delta_e.mean()), 4),
-                round(float(np.median(delta_e)), 4),
-                round(float(np.percentile(delta_e, 95)), 4),
-            ))
-
-        csv_path = os.path.join(staged_folder, "colors.csv")
-        with open(csv_path, "w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(["variation", *color_columns, "curve"])
-            for i, hexes in enumerate(spec_hexes):
-                writer.writerow(_csv_row(i, hexes, max_colors, [curve]))
-
-        metrics_path = os.path.join(staged_folder, "metrics.csv")
-        with open(metrics_path, "w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(
-                ["variation", *color_columns, "space",
-                 "mean_deltaE00", "median_deltaE00", "p95_deltaE00"]
-            )
-            for index, hexes, space_name, mean, median, p95 in metric_records:
-                writer.writerow(
-                    _csv_row(index, hexes, max_colors, [space_name, mean, median, p95])
-                )
+        color_records, metric_records = _render_variations(
+            staged_folder, key, specs, spec_hexes, space
+        )
+        _write_colors_sidecar(
+            staged_folder, color_columns, max_colors, spec_hexes, curve
+        )
+        _write_metrics_sidecar(
+            staged_folder, color_columns, max_colors, metric_records
+        )
 
     return output_folder, color_records
 
 
-def main(argv: list[str] | None = None) -> None:
-    """Console entry point: process the image argument, or launch the GUI."""
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser for the duotonics command."""
     parser = argparse.ArgumentParser(
         description="Generate duotone variations of an image."
     )
@@ -1292,43 +1353,59 @@ def main(argv: list[str] | None = None) -> None:
              "3x^2 - 2x^3 (Perlin, 1985). All preserve exact black and "
              "white endpoints and are recorded in colors.csv.",
     )
+    return parser
+
+
+def _launch_gui(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Launch the GUI, rejecting options that require an image path."""
+    flags_used = (
+        args.output_dir is not None
+        or args.count is not None
+        or args.seed is not None
+        or args.colors
+        or args.space is not None
+        or args.curve is not None
+    )
+    if flags_used:
+        parser.error(
+            "--output-dir, --count, --seed, --colors, --space and --curve "
+            "require an image path"
+        )
+    try:
+        select_image()
+    except ImportError:
+        parser.exit(1, "Error: tkinter is not installed; "
+                       "pass an image path to use CLI mode.\n")
+
+
+def _parse_cli_colors(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> Sequence[Sequence[list[int]]] | None:
+    """Parse repeatable --colors values, rejecting --count/--seed conflicts."""
+    if not args.colors:
+        return None
+    if args.count is not None or args.seed is not None:
+        parser.error("--colors cannot be combined with --count or --seed")
+    try:
+        return [parse_color_spec(spec) for spec in args.colors]
+    except ValueError as e:
+        parser.error(str(e))
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Console entry point: process the image argument, or launch the GUI."""
+    parser = _build_parser()
     args = parser.parse_args(argv)
 
     if not args.image:
-        flags_used = (
-            args.output_dir is not None
-            or args.count is not None
-            or args.seed is not None
-            or args.colors
-            or args.space is not None
-            or args.curve is not None
-        )
-        if flags_used:
-            parser.error(
-                "--output-dir, --count, --seed, --colors, --space and --curve "
-                "require an image path"
-            )
-        try:
-            select_image()
-        except ImportError:
-            parser.exit(1, "Error: tkinter is not installed; "
-                           "pass an image path to use CLI mode.\n")
+        _launch_gui(parser, args)
         return
 
     space = args.space or "srgb"
     curve = args.curve or "linear"
-    colors: Sequence[Sequence[list[int]]] | None = None
-    if args.colors:
-        if args.count is not None or args.seed is not None:
-            parser.error("--colors cannot be combined with --count or --seed")
-        try:
-            colors = [parse_color_spec(spec) for spec in args.colors]
-        except ValueError as e:
-            parser.error(str(e))
-
+    colors = _parse_cli_colors(parser, args)
     count = args.count if args.count is not None else DEFAULT_VARIATION_COUNT
 
-    # Surface each processing failure as a concise CLI error with a nonzero exit.
     try:
         output_folder, records = convert_to_duotone(
             args.image, output_dir=args.output_dir, count=count,
