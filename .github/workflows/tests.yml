@@ -58,7 +58,9 @@ jobs:
       - name: Check distribution metadata
         run: python -m twine check dist/*
 
-      - name: Install built wheel in a clean environment
+      - name: Install built distributions in clean environments
+        env:
+          DUOTONICS_DIST_DIR: dist
         run: pytest -m install tests/test_installed_distribution.py
 
       - name: Coverage
@@ -107,3 +109,9 @@ jobs:
         # raise ImportError.
         if: runner.os == 'Linux'
         run: python -c "import sys; sys.modules['tkinter'] = None; import duotone_generator"
+
+      - name: Build and install the sdist
+        run: |
+          python -m build --sdist --outdir dist-sdist
+          python -c "import glob, subprocess, sys; sdist = glob.glob('dist-sdist/*.tar.gz')[0]; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check', '--force-reinstall', '--no-deps', sdist])"
+          duotonics --version

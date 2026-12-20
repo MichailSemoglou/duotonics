@@ -1,6 +1,8 @@
 # Duotonics
 
 [![tests](https://github.com/MichailSemoglou/duotonics/actions/workflows/tests.yml/badge.svg)](https://github.com/MichailSemoglou/duotonics/actions/workflows/tests.yml)
+[![PyPI version](https://img.shields.io/pypi/v/duotonics.svg)](https://pypi.org/project/duotonics/)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/duotonics?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/duotonics)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/MichailSemoglou/duotonics/blob/main/LICENSE)
 
 Duotonics is a Python application for reproducible two-color imaging. It blends random or explicit color pairs over a source image's tonal key in gamma-encoded sRGB (legacy), linear sRGB, or Oklab (Ottosson, 2020). It accepts JPEG, PNG, and BMP input and writes a batch of lossless PNGs (100 by default) plus `colors.csv` and `metrics.csv` sidecars. The application is usable through file dialogs, a command-line interface, or as a Python library.
@@ -27,7 +29,7 @@ Source: NASA's photograph of astronaut Eileen Collins, public domain, from the [
 
 ## Installation
 
-Duotonics requires Python 3.9 or higher. Install it from PyPI:
+Duotonics requires Python 3.9 or higher. Install it from [PyPI](https://pypi.org/project/duotonics/):
 
 ```bash
 python -m pip install duotonics
@@ -138,6 +140,8 @@ python -m pip install -e ".[test]"
 pytest --cov --cov-report=term-missing
 ```
 
+The CLI examples in this README are executed by `tests/test_documented_examples.py`, and the module docstrings run as doctests.
+
 For the full local gate, install the quality tools and run `make check` (the same commands as the CI `checks` job; see [CONTRIBUTING.md](https://github.com/MichailSemoglou/duotonics/blob/main/CONTRIBUTING.md)):
 
 ```bash
@@ -152,17 +156,21 @@ python -m build
 python -m twine check dist/*
 ```
 
-To install the built wheel into a fresh virtual environment and exercise the console command end to end, run:
+To install the built wheel and source distribution into fresh virtual environments and exercise the console command and its error paths end to end, run:
 
 ```bash
 pytest -m install tests/test_installed_distribution.py
 ```
+
+Set `DUOTONICS_DIST_DIR=dist` to test distributions that are already built in `dist/` instead of building fresh ones.
 
 To time a fixed 100-variation batch on the bundled sample image and record the Python, OpenCV, and NumPy versions, run:
 
 ```bash
 python tests/benchmark_batch.py
 ```
+
+A recorded run with its environment and date is kept in [docs/benchmark-results.md](https://github.com/MichailSemoglou/duotonics/blob/main/docs/benchmark-results.md).
 
 ## Community
 

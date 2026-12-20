@@ -12,7 +12,8 @@ check:
 	codespell .
 	bandit -r src/duotone_generator.py
 	pip-audit
+	rm -rf dist
 	$(PYTHON) -m build
 	$(PYTHON) -m twine check dist/*
-	$(PYTHON) -m pytest -m install tests/test_installed_distribution.py
+	DUOTONICS_DIST_DIR=dist $(PYTHON) -m pytest -m install tests/test_installed_distribution.py
 	$(PYTHON) -m pytest --cov --cov-report=term-missing --cov-report=xml

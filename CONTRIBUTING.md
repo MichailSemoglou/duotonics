@@ -24,6 +24,13 @@ python -m pip install -r requirements-quality.txt
 4. Update the README, relevant docstrings, and changelog when public behavior changes.
 5. Use concise Conventional Commit subjects, such as `feat:`, `fix:`, `docs:`, `test:`, `build:`, or `ci:`.
 
+## Typing policy
+
+The public surface of `duotone_generator` is annotated, and `mypy` runs in CI with `disallow_untyped_defs`, `disallow_incomplete_defs`, and `check_untyped_defs` enabled. Two limitations are accepted and recorded here:
+
+- `pyproject.toml` targets Python 3.10 for `mypy` because mypy 2.4 no longer accepts a 3.9 target. The GitHub Actions matrix still runs the test suite on Python 3.9, so a 3.9-only syntax or runtime regression fails there instead of at the type gate.
+- The distribution has no `py.typed` marker. PEP 561 markers apply to package directories, and type checkers ignore a marker beside a single-file module, so `src/py.typed` would not type `import duotone_generator`. The marker is deferred until the module becomes a package.
+
 ## Verification
 
 From an activated virtual environment with the package and quality tools installed, run the full local gate:
@@ -32,7 +39,7 @@ From an activated virtual environment with the package and quality tools install
 make check
 ```
 
-The `check` target runs the same commands as the CI `checks` job: `ruff check .`, `mypy`, `codespell .`, `bandit -r src/duotone_generator.py`, `pip-audit`, `python -m build`, `python -m twine check dist/*`, the clean-environment wheel install test (`pytest -m install tests/test_installed_distribution.py`), and the coverage run (`pytest --cov --cov-report=term-missing --cov-report=xml`). On Windows without `make`, run those commands directly from an activated environment.
+The `check` target runs the same commands as the CI `checks` job: `ruff check .`, `mypy`, `codespell .`, `bandit -r src/duotone_generator.py`, `pip-audit`, `python -m build`, `python -m twine check dist/*`, the clean-environment wheel and sdist install test (`pytest -m install tests/test_installed_distribution.py`, reusing `dist/` through `DUOTONICS_DIST_DIR=dist`), and the coverage run (`pytest --cov --cov-report=term-missing --cov-report=xml`). On Windows without `make`, run those commands directly from an activated environment. The coverage run enforces 100 percent branch coverage (`fail_under = 100` in `pyproject.toml`).
 
 For image-output changes, also run the CLI on a real image and inspect the PNG and CSV sidecars. To measure batch performance on the bundled sample, run `python tests/benchmark_batch.py`.
 
