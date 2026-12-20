@@ -140,6 +140,8 @@ python -m pip install -e ".[test]"
 pytest --cov --cov-report=term-missing
 ```
 
+The CLI examples in this README are executed by `tests/test_documented_examples.py`, and the module docstrings run as doctests.
+
 For the full local gate, install the quality tools and run `make check` (the same commands as the CI `checks` job; see [CONTRIBUTING.md](https://github.com/MichailSemoglou/duotonics/blob/main/CONTRIBUTING.md)):
 
 ```bash
