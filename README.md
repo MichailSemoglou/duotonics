@@ -168,6 +168,8 @@ To time a fixed 100-variation batch on the bundled sample image and record the P
 python tests/benchmark_batch.py
 ```
 
+A recorded run with its environment and date is kept in [docs/benchmark-results.md](https://github.com/MichailSemoglou/duotonics/blob/main/docs/benchmark-results.md).
+
 ## Community
 
 - [Contribution guide](https://github.com/MichailSemoglou/duotonics/blob/main/CONTRIBUTING.md)
