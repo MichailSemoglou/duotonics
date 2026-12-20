@@ -156,11 +156,13 @@ python -m build
 python -m twine check dist/*
 ```
 
-To install the built wheel into a fresh virtual environment and exercise the console command end to end, run:
+To install the built wheel and source distribution into fresh virtual environments and exercise the console command and its error paths end to end, run:
 
 ```bash
 pytest -m install tests/test_installed_distribution.py
 ```
+
+Set `DUOTONICS_DIST_DIR=dist` to test distributions that are already built in `dist/` instead of building fresh ones.
 
 To time a fixed 100-variation batch on the bundled sample image and record the Python, OpenCV, and NumPy versions, run:
 
