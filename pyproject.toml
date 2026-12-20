@@ -137,7 +137,7 @@ source = ["duotone_generator"]
 [tool.coverage.report]
 show_missing = true
 # Excludes the __main__ guard and the tkinter GUI entry point above.
-fail_under = 90
+fail_under = 100
 exclude_lines = [
     'pragma: no cover',
     'if __name__ == "__main__":',

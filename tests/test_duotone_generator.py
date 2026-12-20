@@ -11,10 +11,12 @@ import hashlib
 import importlib.metadata
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
 import sysconfig
+import types
 from pathlib import Path
 
 import cv2
@@ -358,6 +360,14 @@ class TestCreateDuotoneImage:
         expected = round((0.5 ** 2.2 / 0.5) * 255)
         assert result[0, 0].tolist() == pytest.approx([expected] * 3, abs=1)
 
+    def test_tritone_linear_blend_hits_middle_anchor_at_mid_key(self):
+        gray = self._flat_gray(0.5)
+        result = dg.create_duotone_image(
+            gray, [0, 0, 0], [255, 255, 255], "linear",
+            extra_colors=[[0, 0, 0]],
+        )
+        assert result[0, 0].tolist() == pytest.approx([255, 255, 255], abs=1)
+
     def test_too_many_anchors_raise(self):
         with pytest.raises(ValueError, match="two to four"):
             dg.create_duotone_image(
@@ -617,6 +627,13 @@ class TestConvertToDuotone:
         expected = tmp_path / "source_duotone_variations"
         assert expected.is_dir()
 
+    def test_output_path_that_is_a_file_is_rejected(self, source_image, tmp_path):
+        output_path = tmp_path / "source_duotone_variations"
+        output_path.write_text("not a directory", encoding="utf-8")
+        with pytest.raises(NotADirectoryError, match="not a directory"):
+            dg.convert_to_duotone(source_image, count=1, seed=7)
+        assert output_path.read_text(encoding="utf-8") == "not a directory"
+
     def test_exactly_100_png_files_created(self, source_image, tmp_path):
         self._run(source_image)
         folder = tmp_path / "source_duotone_variations"
@@ -724,6 +741,27 @@ class TestConvertToDuotone:
         assert keep_note.read_text(encoding="utf-8") == "keep this note"
         assert not (tmp_path / folder / first_name).exists()
 
+    def test_unrelated_directories_and_symlinks_are_preserved(
+        self, source_image, tmp_path
+    ):
+        folder, _ = dg.convert_to_duotone(source_image, count=1, seed=42)
+        output_path = tmp_path / folder
+        nested = output_path / "nested"
+        nested.mkdir()
+        (nested / "note.txt").write_text("keep", encoding="utf-8")
+        target = tmp_path / "target.txt"
+        target.write_text("link target", encoding="utf-8")
+        link = output_path / "link.txt"
+        if sys.platform != "win32":
+            link.symlink_to(target)
+
+        dg.convert_to_duotone(source_image, count=1, seed=7)
+
+        assert (nested / "note.txt").read_text(encoding="utf-8") == "keep"
+        if sys.platform != "win32":
+            assert link.is_symlink()
+            assert link.read_text(encoding="utf-8") == "link target"
+
     def test_failed_batch_leaves_previous_output_unchanged(
         self, source_image, tmp_path, monkeypatch
     ):
@@ -780,6 +818,53 @@ class TestConvertToDuotone:
         }
         assert current == previous
         assert not list(tmp_path.glob(".source_duotone_*"))
+
+    def test_publication_failure_without_previous_batch_cleans_up(
+        self, source_image, tmp_path, monkeypatch
+    ):
+        def fail_replace(source, destination):
+            raise OSError("simulated publication failure")
+
+        monkeypatch.setattr(dg.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="simulated publication failure"):
+            dg.convert_to_duotone(source_image, count=1, seed=7)
+
+        assert not (tmp_path / "source_duotone_variations").exists()
+        assert not list(tmp_path.glob(".source_duotone_*"))
+
+    def test_failed_rollback_retains_previous_batch_in_workdir(
+        self, source_image, tmp_path, monkeypatch
+    ):
+        folder, _ = dg.convert_to_duotone(source_image, count=1, seed=42)
+        output_path = tmp_path / folder
+        previous = {
+            path.name: path.read_bytes() for path in output_path.iterdir()
+        }
+        real_replace = dg.os.replace
+        replace_count = 0
+
+        def fail_publication_then_rollback(source, destination):
+            nonlocal replace_count
+            replace_count += 1
+            if replace_count == 2:
+                raise OSError("simulated publication failure")
+            if replace_count == 3:
+                raise OSError("simulated rollback failure")
+            return real_replace(source, destination)
+
+        monkeypatch.setattr(dg.os, "replace", fail_publication_then_rollback)
+        with pytest.raises(OSError, match="Failed to publish") as exc_info:
+            dg.convert_to_duotone(source_image, count=1, seed=7)
+
+        assert isinstance(exc_info.value.__cause__, OSError)
+        match = re.search(r"retained at '([^']+)'", str(exc_info.value))
+        assert match is not None
+        retained = Path(match.group(1))
+        assert retained.is_dir()
+        assert {
+            path.name: path.read_bytes() for path in retained.iterdir()
+        } == previous
+        assert not output_path.exists()
 
     def test_matching_unowned_png_is_preserved(self, source_image, tmp_path):
         output_path = tmp_path / "source_duotone_variations"
@@ -888,6 +973,82 @@ class TestConvertToDuotone:
         )
         with pytest.raises(ValueError, match="manifest"):
             dg.convert_to_duotone(source_image, count=1)
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "variation,color_1_hex\n",
+            "variation,color_1_hex,color_3_hex\n",
+        ],
+    )
+    def test_invalid_manifest_layout_is_rejected(
+        self, source_image, tmp_path, header
+    ):
+        output_path = tmp_path / "source_duotone_variations"
+        output_path.mkdir()
+        (output_path / "colors.csv").write_text(header, encoding="utf-8")
+        with pytest.raises(ValueError, match="manifest"):
+            dg.convert_to_duotone(source_image, count=1)
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            "notanint,#000000,#FFFFFF\n",
+            "-1,#000000,#FFFFFF\n",
+            "0,#ZZZZZZ,#FFFFFF\n",
+        ],
+    )
+    def test_malformed_manifest_rows_are_rejected(self, source_image, tmp_path, row):
+        output_path = tmp_path / "source_duotone_variations"
+        output_path.mkdir()
+        (output_path / "colors.csv").write_text(
+            "variation,color_1_hex,color_2_hex\n" + row, encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="manifest"):
+            dg.convert_to_duotone(source_image, count=1)
+
+    def test_manifest_invalid_curve_is_rejected(self, source_image, tmp_path):
+        output_path = tmp_path / "source_duotone_variations"
+        output_path.mkdir()
+        (output_path / "colors.csv").write_text(
+            "variation,color_1_hex,color_2_hex,curve\n"
+            "0,#000000,#FFFFFF,cubic\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="manifest"):
+            dg.convert_to_duotone(source_image, count=1)
+
+    def test_open_regular_file_closes_descriptor_on_fstat_failure(
+        self, tmp_path, monkeypatch
+    ):
+        path = tmp_path / "file.txt"
+        path.write_text("data", encoding="utf-8")
+        real_fstat = os.fstat
+        opened = []
+
+        def record_open(file_path, flags):
+            descriptor = os.open(file_path, flags)
+            opened.append(descriptor)
+            return descriptor
+
+        def fail_fstat(descriptor):
+            raise OSError("simulated fstat failure")
+
+        fake_os = types.SimpleNamespace(
+            O_RDONLY=os.O_RDONLY,
+            O_NONBLOCK=getattr(os, "O_NONBLOCK", 0),
+            O_NOFOLLOW=getattr(os, "O_NOFOLLOW", 0),
+            open=record_open,
+            fstat=fail_fstat,
+            close=os.close,
+        )
+        monkeypatch.setattr(dg, "os", fake_os)
+        with pytest.raises(OSError, match="simulated fstat failure"):
+            dg._open_regular_file(str(path))
+
+        assert len(opened) == 1
+        with pytest.raises(OSError):
+            real_fstat(opened[0])
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Named pipes require POSIX")
     def test_special_file_is_rejected_before_digest(self, source_image, tmp_path):
@@ -1048,6 +1209,14 @@ class TestConvertToDuotone:
     def test_colors_wrong_length_raises(self, source_image):
         with pytest.raises(ValueError, match="Invalid RGB color"):
             dg.convert_to_duotone(source_image, colors=[([255, 0], [0, 0, 0])])
+
+    def test_color_spec_non_iterable_color_raises(self, source_image):
+        with pytest.raises(ValueError, match="Invalid RGB color"):
+            dg.convert_to_duotone(source_image, colors=[([0, 0, 0], 123)])
+
+    def test_color_spec_non_sized_raises(self, source_image):
+        with pytest.raises(ValueError, match="Invalid color specification"):
+            dg.convert_to_duotone(source_image, colors=[123])
 
     def test_duplicate_color_pairs_raise_before_writing(self, source_image, tmp_path):
         # Identical specifications map to identical filenames, so the second
