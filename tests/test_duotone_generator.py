@@ -30,7 +30,7 @@ DUOTONICS = Path(sysconfig.get_path("scripts")) / (
 
 
 def test_version_is_exposed():
-    assert dg.__version__ == "1.2.0"
+    assert dg.__version__ == "1.2.1"
     assert importlib.metadata.version("duotonics") == dg.__version__
 
 

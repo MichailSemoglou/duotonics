@@ -1,6 +1,8 @@
 # Duotonics
 
 [![tests](https://github.com/MichailSemoglou/duotonics/actions/workflows/tests.yml/badge.svg)](https://github.com/MichailSemoglou/duotonics/actions/workflows/tests.yml)
+[![PyPI version](https://img.shields.io/pypi/v/duotonics.svg)](https://pypi.org/project/duotonics/)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/duotonics?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/duotonics)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/MichailSemoglou/duotonics/blob/main/LICENSE)
 
 Duotonics is a Python application for reproducible two-color imaging. It blends random or explicit color pairs over a source image's tonal key in gamma-encoded sRGB (legacy), linear sRGB, or Oklab (Ottosson, 2020). It accepts JPEG, PNG, and BMP input and writes a batch of lossless PNGs (100 by default) plus `colors.csv` and `metrics.csv` sidecars. The application is usable through file dialogs, a command-line interface, or as a Python library.
@@ -27,7 +29,7 @@ Source: NASA's photograph of astronaut Eileen Collins, public domain, from the [
 
 ## Installation
 
-Duotonics requires Python 3.9 or higher. Install it from PyPI:
+Duotonics requires Python 3.9 or higher. Install it from [PyPI](https://pypi.org/project/duotonics/):
 
 ```bash
 python -m pip install duotonics

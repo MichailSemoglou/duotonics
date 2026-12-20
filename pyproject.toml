@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "duotonics"
 dynamic = ["version"]
-description = "Reproducible duotone image processing with OpenCV and NumPy, available as a Python CLI, library, and tkinter GUI."
+description = "Reproducible duotone, tritone, and quadtone image processing with OpenCV and NumPy, available as a Python CLI, library, and tkinter GUI."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -13,7 +13,22 @@ license-files = ["LICENSE"]
 authors = [
     {name = "Michail Semoglou"},
 ]
-keywords = ["duotone", "image-processing", "opencv", "numpy", "color"]
+keywords = [
+    "cli",
+    "color",
+    "color-grading",
+    "duotone",
+    "duotone-generator",
+    "image-editing",
+    "image-processing",
+    "numpy",
+    "oklab",
+    "opencv",
+    "photo-editing",
+    "quadtone",
+    "tone-curve",
+    "tritone",
+]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -47,6 +62,7 @@ Homepage = "https://github.com/MichailSemoglou/duotonics"
 Repository = "https://github.com/MichailSemoglou/duotonics"
 Issues = "https://github.com/MichailSemoglou/duotonics/issues"
 Changelog = "https://github.com/MichailSemoglou/duotonics/blob/main/CHANGELOG.md"
+PyPI = "https://pypi.org/project/duotonics/"
 
 [project.scripts]
 duotonics = "duotone_generator:main"

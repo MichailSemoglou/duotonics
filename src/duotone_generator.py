@@ -4,7 +4,7 @@ from __future__ import annotations
 
 # Plain string literal so setuptools reads the version without importing this
 # module, whose OpenCV and NumPy dependencies are absent from the build env.
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 import argparse
 import contextlib

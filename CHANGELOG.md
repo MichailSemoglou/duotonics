@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-20
+
+### Added
+
+- `tests/test_documented_examples.py` executes the CLI examples published in `README.md`, and `tests/test_installed_distribution.py` now installs both the built wheel and the source distribution in fresh virtual environments and exercises CLI error paths (invalid JPEG header, malformed batch manifest, and unowned output conflict). Set `DUOTONICS_DIST_DIR` to verify distributions that are already built.
+- `docs/benchmark-results.md` records a dated benchmark run with its interpreter and library versions so batch timings can be compared across environments.
+
+### Changed
+
+- `publish.yml` rebuilds the wheel and source distribution from the release tag after verifying that the tag commit matches the release commit and has a successful `tests.yml` push run, then runs `twine check` and the clean-environment installation test before publishing. `tests.yml` runs the clean-environment test against the built `dist/` artifacts and adds an sdist build-and-install step to the Python 3.9 through 3.13 matrix.
+- Internal cleanup with no output change: `convert_to_duotone` now delegates argument validation, color-spec generation, per-variation rendering, CIEDE2000 statistics, and sidecar writing to named helpers, and `main` delegates parser construction, GUI launch, and `--colors` parsing to named helpers. Seeded batches, filenames, and CSV sidecars stay byte-identical.
+- `CONTRIBUTING.md` records the typing policy: mypy targets Python 3.10 while CI tests Python 3.9, and `py.typed` is deferred because type checkers ignore it beside a single-file module.
+- Added error-path coverage for JPEG header parsing, malformed batch manifests, transactional publish and rollback failures, and color-spec validation, raising branch coverage to 100 percent and setting `fail_under = 100` in `pyproject.toml` to enforce it.
+- PyPI metadata lists additional search keywords, a PyPI project URL, and a description covering duotone, tritone, and quadtone output, and the README links the package badge and installation note to the PyPI project page.
+
+### Fixed
+
+- `_jpeg_dimensions` now returns `(width, height)` in the documented order, so oversized JPEG errors report width before height.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added
