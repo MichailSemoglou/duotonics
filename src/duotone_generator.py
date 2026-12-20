@@ -666,7 +666,8 @@ def _jpeg_dimensions(fh: BinaryIO, image_path: str) -> tuple[int, int]:
             header = fh.read(7)
             if len(header) < 7:
                 raise _jpeg_truncated(image_path)
-            return struct.unpack(">HH", header[3:7])
+            height, width = struct.unpack(">HH", header[3:7])
+            return width, height
         if marker in (0xD9, 0xDA):
             raise ValueError(f"Failed to read JPEG dimensions from '{image_path}'.")
         if 0xD0 <= marker <= 0xD7 or marker == 0x01:

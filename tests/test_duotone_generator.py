@@ -499,11 +499,69 @@ class TestImageHeaders:
         assert dg._read_image_dimensions(str(path), ".jpg") == (16, 16)
         assert cv2.imread(str(path)).shape == (16, 16, 3)
 
+    def test_jpeg_dimensions_report_width_before_height(self, tmp_path):
+        path = tmp_path / "wide.jpg"
+        image = np.zeros((12, 20, 3), dtype=np.uint8)
+        assert cv2.imwrite(str(path), image)
+        assert dg._read_image_dimensions(str(path), ".jpg") == (20, 12)
+
     def test_jpeg_rejects_invalid_segment_length(self, tmp_path):
         path = tmp_path / "invalid.jpg"
         path.write_bytes(b"\xff\xd8\xff\xe2\x00\x01")
         with pytest.raises(ValueError, match="JPEG"):
             dg._read_image_dimensions(str(path), ".jpg")
+
+    @pytest.mark.parametrize(
+        ("payload", "match"),
+        [
+            (b"not a jpeg", "not a valid JPEG"),
+            (b"\xff\xd8", "Truncated JPEG header"),
+            (b"\xff\xd8\x00\x00", "Failed to read JPEG dimensions"),
+            (b"\xff\xd8\xff\xff", "Truncated JPEG header"),
+            (b"\xff\xd8\xff\xe2\x00", "Truncated JPEG header"),
+            (b"\xff\xd8\xff\xd9", "Failed to read JPEG dimensions"),
+            (b"\xff\xd8\xff\xda", "Failed to read JPEG dimensions"),
+            (b"\xff\xd8\xff\xc0\x00\x11\x08", "Truncated JPEG header"),
+        ],
+    )
+    def test_jpeg_header_errors(self, tmp_path, payload, match):
+        path = tmp_path / "bad.jpg"
+        path.write_bytes(payload)
+        with pytest.raises(ValueError, match=match):
+            dg._read_image_dimensions(str(path), ".jpg")
+
+    def test_jpeg_fill_bytes_and_standalone_markers_are_skipped(self, tmp_path):
+        path = tmp_path / "markers.jpg"
+        sof = struct.pack(">HBHH", 17, 8, 12, 20)
+        path.write_bytes(b"\xff\xd8\xff\xd0\xff\x01\xff\xff\xc0" + sof)
+        assert dg._read_image_dimensions(str(path), ".jpg") == (20, 12)
+
+    def test_png_rejects_invalid_header(self, tmp_path):
+        path = tmp_path / "bad.png"
+        path.write_bytes(b"not a png")
+        with pytest.raises(ValueError, match="not a valid PNG"):
+            dg._read_image_dimensions(str(path), ".png")
+
+    def test_bmp_rejects_invalid_header(self, tmp_path):
+        path = tmp_path / "bad.bmp"
+        path.write_bytes(b"not a bmp")
+        with pytest.raises(ValueError, match="not a valid BMP"):
+            dg._read_image_dimensions(str(path), ".bmp")
+
+    def test_unknown_extension_is_rejected_by_dimension_reader(self, tmp_path):
+        with pytest.raises(ValueError, match="Unsupported extension"):
+            dg._read_image_dimensions(str(tmp_path / "x.gif"), ".gif")
+
+    def test_struct_errors_are_wrapped_as_value_errors(self, tmp_path, monkeypatch):
+        path = tmp_path / "x.png"
+        path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+
+        def raise_struct_error(fh, image_path):
+            raise struct.error("bad structure")
+
+        monkeypatch.setattr(dg, "_png_dimensions", raise_struct_error)
+        with pytest.raises(ValueError, match="bad structure"):
+            dg._read_image_dimensions(str(path), ".png")
 
     def test_os2_core_bmp_dimensions(self, tmp_path):
         path = tmp_path / "core.bmp"
@@ -915,6 +973,13 @@ class TestConvertToDuotone:
         monkeypatch.setattr(dg, "MAX_IMAGE_DIMENSION", 8)
         with pytest.raises(ValueError, match="maximum supported dimension"):
             dg.convert_to_duotone(source_image)
+
+    def test_oversized_jpeg_error_reports_width_then_height(self, tmp_path, monkeypatch):
+        path = tmp_path / "wide.jpg"
+        assert cv2.imwrite(str(path), np.zeros((12, 20, 3), dtype=np.uint8))
+        monkeypatch.setattr(dg, "MAX_IMAGE_DIMENSION", 10)
+        with pytest.raises(ValueError, match="20x12 pixels"):
+            dg.convert_to_duotone(str(path))
 
     def test_image_at_exact_dimension_limit_accepted(self, source_image, monkeypatch):
         monkeypatch.setattr(dg, "MAX_IMAGE_DIMENSION", 16)
