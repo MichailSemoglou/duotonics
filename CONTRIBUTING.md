@@ -24,6 +24,13 @@ python -m pip install -r requirements-quality.txt
 4. Update the README, relevant docstrings, and changelog when public behavior changes.
 5. Use concise Conventional Commit subjects, such as `feat:`, `fix:`, `docs:`, `test:`, `build:`, or `ci:`.
 
+## Typing policy
+
+The public surface of `duotone_generator` is annotated, and `mypy` runs in CI with `disallow_untyped_defs`, `disallow_incomplete_defs`, and `check_untyped_defs` enabled. Two limitations are accepted and recorded here:
+
+- `pyproject.toml` targets Python 3.10 for `mypy` because mypy 2.4 no longer accepts a 3.9 target. The GitHub Actions matrix still runs the test suite on Python 3.9, so a 3.9-only syntax or runtime regression fails there instead of at the type gate.
+- The distribution has no `py.typed` marker. PEP 561 markers apply to package directories, and type checkers ignore a marker beside a single-file module, so `src/py.typed` would not type `import duotone_generator`. The marker is deferred until the module becomes a package.
+
 ## Verification
 
 From an activated virtual environment with the package and quality tools installed, run the full local gate:

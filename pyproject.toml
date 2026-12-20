@@ -112,7 +112,7 @@ max-complexity = 10
 
 [tool.mypy]
 # mypy 2.4 no longer accepts a 3.9 target; the CI matrix still runs the
-# test suite on 3.9.
+# test suite on 3.9. See the typing policy in CONTRIBUTING.md.
 python_version = "3.10"
 files = ["src"]
 warn_unused_configs = true
